@@ -11,7 +11,9 @@ import {
 import { BookCoverPlaceholder } from '../components/BookCoverPlaceholder';
 import { CsvImportModal } from '../components/CsvImportModal';
 import { useLibrary } from '../context/LibraryContext';
+import { isDuplicatePairPendingVerification } from '../services/duplicateAuditService';
 import { BOOK_CATEGORIES } from '../types/library';
+import { isBookAwaitingPhysicalCheck, isBookIncompleteTitle } from '../utils/csvExporter';
 import { normalizeTitleKey } from '../utils/csvImporter';
 
 export const DashboardPage: React.FC = () => {
@@ -64,12 +66,11 @@ export const DashboardPage: React.FC = () => {
     const needingDdcVerificationCount = totalCatalogueRecords - verifiedDdcCount;
     const ddcCorrectedCount = state.books.filter((b) => Boolean(b.previousDdc)).length;
 
-    const incompleteTitlesCount = state.books.filter(
-      (b) =>
-        Boolean(b.hasIncompleteTitle) ||
-        b.title.includes('...') ||
-        /unreadable title/i.test(b.title) ||
-        b.verificationStatus === 'Title to be confirmed'
+    const incompleteTitlesCount = state.books.filter(isBookIncompleteTitle).length;
+    const completeTitlesCount = totalCatalogueRecords - incompleteTitlesCount;
+
+    const awaitingPhysicalInspectionCount = state.books.filter(
+      isBookAwaitingPhysicalCheck
     ).length;
 
     const fullyVerifiedCount = state.books.filter(
@@ -77,15 +78,8 @@ export const DashboardPage: React.FC = () => {
         b.verificationStatus === 'Verified' &&
         b.authorVerificationStatus === 'Verified' &&
         b.ddcVerificationStatus === 'Verified' &&
-        !b.hasIncompleteTitle &&
-        !b.requiresPhysicalInspection
-    ).length;
-
-    const awaitingPhysicalInspectionCount = state.books.filter(
-      (b) =>
-        Boolean(b.requiresPhysicalInspection) ||
-        b.verificationStatus === 'Needs physical book check' ||
-        Boolean(b.hasIncompleteTitle)
+        !isBookIncompleteTitle(b) &&
+        !isBookAwaitingPhysicalCheck(b)
     ).length;
 
     const verifiedTitles = state.books.filter((b) => b.copyCountVerified);
@@ -98,6 +92,14 @@ export const DashboardPage: React.FC = () => {
 
     const activeTransactions = state.transactions.filter((t) => t.status === 'Issued');
     const overdueCount = activeTransactions.filter((t) => isTransactionOverdue(t)).length;
+    const pendingDuplicatePairsCount = (state.duplicateReviewPairs || []).filter(
+      isDuplicatePairPendingVerification
+    ).length;
+    const removedDuplicateEntriesCount = (state.duplicateAuditLogs || []).filter(
+      (l) =>
+        l.action === 'Consolidated Physical Copy' ||
+        l.action === 'Removed Redundant Duplicate'
+    ).length;
 
     return {
       totalCatalogueRecords,
@@ -112,6 +114,7 @@ export const DashboardPage: React.FC = () => {
       needingDdcVerificationCount,
       ddcCorrectedCount,
       incompleteTitlesCount,
+      completeTitlesCount,
       fullyVerifiedCount,
       awaitingPhysicalInspectionCount,
       verifiedTitlesCount: verifiedTitles.length,
@@ -122,8 +125,18 @@ export const DashboardPage: React.FC = () => {
       registeredMembers: state.students.length,
       pendingReturns: activeTransactions.length,
       overdueCount,
+      pendingDuplicatePairsCount,
+      removedDuplicateEntriesCount,
     };
-  }, [state.books, state.copies, state.students.length, state.transactions, isTransactionOverdue]);
+  }, [
+    state.books,
+    state.copies,
+    state.students.length,
+    state.transactions,
+    state.duplicateReviewPairs,
+    state.duplicateAuditLogs,
+    isTransactionOverdue,
+  ]);
 
   const recentBooks = useMemo(() => {
     return [...state.books]
@@ -177,7 +190,7 @@ export const DashboardPage: React.FC = () => {
             <p className="text-sm leading-relaxed text-slate-600">
               Library digitization is in progress. All {metrics.totalCatalogueRecords} current
               catalogue records have been audited for authorship, DDC classification, edition
-              metadata, and physical inspection needs (~5,000 total print volumes in the school
+              metadata, duplicate safety, and physical inspection needs (~5,000 total print volumes in the school
               collection).
             </p>
           </div>
@@ -242,10 +255,26 @@ export const DashboardPage: React.FC = () => {
               Click any metric card to inspect the corresponding records in the catalogue.
             </p>
           </div>
-          <p className="text-xs text-slate-500">
-            {metrics.totalSuppliedRows} source entries · {metrics.setCount} sets ·{' '}
-            {metrics.kannadaCount} Kannada titles
-          </p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+            <span>
+              {metrics.totalSuppliedRows} source entries · {metrics.setCount} sets ·{' '}
+              {metrics.kannadaCount} Kannada titles
+            </span>
+            {metrics.pendingDuplicatePairsCount > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  navigateTo('catalogue', {
+                    search: '',
+                    verificationFilter: 'Potential Duplicate – Manual Review',
+                  })
+                }
+                className="font-semibold text-[#B45309] hover:underline"
+              >
+                {metrics.pendingDuplicatePairsCount} potential duplicate pairs for review →
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
@@ -365,7 +394,7 @@ export const DashboardPage: React.FC = () => {
               {metrics.incompleteTitlesCount}
             </p>
             <p className="mt-1.5 text-xs text-slate-500">
-              Truncated, unreadable, or ambiguous shelf titles
+              {metrics.completeTitlesCount} complete titles verified
             </p>
           </button>
 

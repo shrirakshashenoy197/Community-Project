@@ -1,7 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpDown,
   CheckSquare,
+  ChevronLeft,
+  ChevronRight,
+  CopyCheck,
   Download,
   FileSpreadsheet,
   History,
@@ -14,8 +17,12 @@ import {
   X,
 } from 'lucide-react';
 import { CsvImportModal } from '../components/CsvImportModal';
+import { DuplicateAuditPanel } from '../components/DuplicateAuditPanel';
 import { EditBookModal } from '../components/EditBookModal';
 import { useLibrary } from '../context/LibraryContext';
+import { useDebouncedValue } from '../hooks/useDebouncedValue';
+import { isDuplicatePairPendingVerification } from '../services/duplicateAuditService';
+import { matchesSearchTerms } from '../utils/unicodeSearch';
 import {
   BOOK_CATEGORIES,
   BOOK_LANGUAGES,
@@ -25,7 +32,12 @@ import {
   VERIFICATION_STATUSES,
   VerificationStatus,
 } from '../types/library';
-import { downloadTextFile, generateCatalogueCsv } from '../utils/csvExporter';
+import {
+  downloadTextFile,
+  generateCatalogueCsv,
+  isBookAwaitingPhysicalCheck,
+  isBookIncompleteTitle,
+} from '../utils/csvExporter';
 
 type SortOption = 'book-no-asc' | 'id-asc' | 'title-asc' | 'title-desc' | 'recent';
 type AvailabilityFilter = 'All' | 'Available' | 'All Copies Issued' | 'Availability not verified';
@@ -60,9 +72,31 @@ export const CataloguePage: React.FC = () => {
   const [bulkCategory, setBulkCategory] = useState<'' | BookCategory>('');
   const [bulkVerification, setBulkVerification] = useState<'' | VerificationStatus>('');
   const [showHistory, setShowHistory] = useState(false);
+  const [showDuplicateReview, setShowDuplicateReview] = useState(false);
+  const [pageSize, setPageSize] = useState<number>(25);
+  const [currentPage, setCurrentPage] = useState<number>(1);
+
+  const debouncedSearch = useDebouncedValue(catalogueSearch, 300);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [
+    debouncedSearch,
+    selectedCategory,
+    selectedLanguage,
+    availabilityFilter,
+    catalogueVerificationFilter,
+    sortBy,
+    pageSize,
+  ]);
+
+  const pendingDuplicatePairsCount = useMemo(
+    () => (state.duplicateReviewPairs || []).filter(isDuplicatePairPendingVerification).length,
+    [state.duplicateReviewPairs]
+  );
 
   const filteredBooks = useMemo(() => {
-    const q = catalogueSearch.trim().toLowerCase();
+    const q = debouncedSearch.trim().toLowerCase();
 
     const list = state.books.filter((book) => {
       if (selectedCategory !== 'All' && book.category !== selectedCategory) {
@@ -119,26 +153,17 @@ export const CataloguePage: React.FC = () => {
             book.ddc.trim() !== '';
           if (ddcOk) return false;
         } else if (vf === 'Incomplete Title') {
-          const inc =
-            Boolean(book.hasIncompleteTitle) ||
-            book.title.includes('...') ||
-            /unreadable title/i.test(book.title) ||
-            book.verificationStatus === 'Title to be confirmed';
-          if (!inc) return false;
+          if (!isBookIncompleteTitle(book)) return false;
         } else if (vf === 'Verified') {
           const strictOk =
             book.verificationStatus === 'Verified' &&
             book.authorVerificationStatus === 'Verified' &&
             book.ddcVerificationStatus === 'Verified' &&
-            !book.hasIncompleteTitle &&
-            !book.requiresPhysicalInspection;
+            !isBookIncompleteTitle(book) &&
+            !isBookAwaitingPhysicalCheck(book);
           if (!strictOk) return false;
         } else if (vf === 'Needs physical book check') {
-          const needsCheck =
-            Boolean(book.requiresPhysicalInspection) ||
-            book.verificationStatus === 'Needs physical book check' ||
-            Boolean(book.hasIncompleteTitle);
-          if (!needsCheck) return false;
+          if (!isBookAwaitingPhysicalCheck(book)) return false;
         } else if (book.verificationStatus !== vf) {
           return false;
         }
@@ -159,28 +184,36 @@ export const CataloguePage: React.FC = () => {
         .replace(/\./g, '');
 
       return (
-        book.title.toLowerCase().includes(q) ||
-        book.author.toLowerCase().includes(q) ||
-        (book.coAuthors?.toLowerCase().includes(q) ?? false) ||
-        (book.editor?.toLowerCase().includes(q) ?? false) ||
-        (book.illustrator?.toLowerCase().includes(q) ?? false) ||
-        (book.translator?.toLowerCase().includes(q) ?? false) ||
-        book.ddc.toLowerCase().includes(q) ||
-        (book.previousDdc?.toLowerCase().includes(q) ?? false) ||
-        (book.recommendedDdc?.toLowerCase().includes(q) ?? false) ||
-        book.category.toLowerCase().includes(q) ||
-        (book.publisher?.toLowerCase().includes(q) ?? false) ||
-        (book.series?.toLowerCase().includes(q) ?? false) ||
-        (book.isbn?.toLowerCase().includes(q) ?? false) ||
-        (book.publicationYear?.toLowerCase().includes(q) ?? false) ||
-        (book.localShelfLabel?.toLowerCase().includes(q) ?? false) ||
-        (book.setName?.toLowerCase().includes(q) ?? false) ||
-        (book.volumeNumber?.toLowerCase().includes(q) ?? false) ||
-        (book.volumeSubtitle?.toLowerCase().includes(q) ?? false) ||
-        (book.knownOtherVolumes?.toLowerCase().includes(q) ?? false) ||
-        (book.sourceSection?.toLowerCase().includes(q) ?? false) ||
-        (book.researchNotes?.toLowerCase().includes(q) ?? false) ||
-        (book.notes?.toLowerCase().includes(q) ?? false) ||
+        matchesSearchTerms(
+          [
+            book.title,
+            book.titleKannada,
+            book.originalRegisterTitle,
+            book.author,
+            book.authorKannada,
+            book.coAuthors,
+            book.editor,
+            book.illustrator,
+            book.translator,
+            book.ddc,
+            book.previousDdc,
+            book.recommendedDdc,
+            book.category,
+            book.publisher,
+            book.series,
+            book.isbn,
+            book.publicationYear,
+            book.localShelfLabel,
+            book.setName,
+            book.volumeNumber,
+            book.volumeSubtitle,
+            book.knownOtherVolumes,
+            book.sourceSection,
+            book.researchNotes,
+            book.notes,
+          ],
+          debouncedSearch
+        ) ||
         volumeText.includes(normalizedVolQuery) ||
         (book.bookNumber !== undefined &&
           normalizedNumQuery.length > 0 &&
@@ -208,7 +241,7 @@ export const CataloguePage: React.FC = () => {
     });
   }, [
     state.books,
-    catalogueSearch,
+    debouncedSearch,
     catalogueVerificationFilter,
     selectedCategory,
     selectedLanguage,
@@ -216,6 +249,13 @@ export const CataloguePage: React.FC = () => {
     sortBy,
     getBookAvailability,
   ]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredBooks.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedBooks = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return filteredBooks.slice(start, start + pageSize);
+  }, [filteredBooks, safePage, pageSize]);
 
   const groupedSets = useMemo(() => {
     const map = new Map<string, BookTitle[]>();
@@ -264,8 +304,8 @@ export const CataloguePage: React.FC = () => {
   );
 
   const visibleBookIds = useMemo(
-    () => filteredBooks.map((b) => b.id),
-    [filteredBooks]
+    () => paginatedBooks.map((b) => b.id),
+    [paginatedBooks]
   );
 
   const selectedSet = useMemo(() => new Set(selectedBookIds), [selectedBookIds]);
@@ -346,6 +386,19 @@ export const CataloguePage: React.FC = () => {
               Sets &amp; Volumes
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setShowDuplicateReview((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-medium whitespace-nowrap transition-colors ${
+              showDuplicateReview || catalogueVerificationFilter === 'Potential Duplicate – Manual Review'
+                ? 'border-[#0F2342] bg-[#0F2342] text-white'
+                : 'border-[#DCD6C8] bg-white text-[#0F2342] hover:bg-[#FAF8F4]'
+            }`}
+          >
+            <CopyCheck className="h-4 w-4" />
+            Duplicate Review ({pendingDuplicatePairsCount})
+          </button>
 
           <button
             type="button"
@@ -496,6 +549,12 @@ export const CataloguePage: React.FC = () => {
         </section>
       )}
 
+      {/* Side-by-Side Potential Duplicate Review Desk */}
+      {(showDuplicateReview ||
+        catalogueVerificationFilter === 'Potential Duplicate – Manual Review') && (
+        <DuplicateAuditPanel compact />
+      )}
+
       {/* Search & Filter Controls */}
       <section className="rounded-xl border border-[#E6E1D6] bg-white p-4 sm:p-5 space-y-4">
         <div className="grid gap-3 md:grid-cols-12">
@@ -505,7 +564,7 @@ export const CataloguePage: React.FC = () => {
               type="search"
               value={catalogueSearch}
               onChange={(e) => setCatalogueSearch(e.target.value)}
-              placeholder="Search title, author, book no., ISBN, DDC, publisher, series..."
+              placeholder="Search English/Kannada title, author, accession/book no., DDC, publisher..."
               aria-label="Search book catalogue"
               className="w-full rounded-lg border border-[#DCD6C8] bg-[#FAF8F4] py-2 pl-9 pr-3 text-sm text-[#102036] focus:border-[#0D7377] focus:bg-white focus:outline-none"
             />
@@ -551,6 +610,9 @@ export const CataloguePage: React.FC = () => {
               <option value="All">All Verification</option>
               <option value="Verified">Fully Verified</option>
               <option value="Probable">Probable</option>
+              <option value="Potential Duplicate – Manual Review">
+                Potential Duplicate – Manual Review
+              </option>
               <option value="Needs physical book check">Needs Physical Check</option>
               <option value="Verified Author">Verified Author</option>
               <option value="Probable Author">Probable Author</option>
@@ -873,7 +935,7 @@ export const CataloguePage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EFECE4]">
-                {filteredBooks.map((book) => {
+                {paginatedBooks.map((book) => {
                   const avail = getBookAvailability(book.id);
                   const isSelected = selectedSet.has(book.id);
                   const authorDisplay = [
@@ -927,8 +989,19 @@ export const CataloguePage: React.FC = () => {
                           <p className="font-semibold text-[#0F2342] group-hover:text-[#0D7377] group-hover:underline">
                             {book.title}
                           </p>
+                          {book.titleKannada && (
+                            <p className="mt-0.5 text-xs font-medium text-[#0D7377]">
+                              {book.titleKannada}
+                            </p>
+                          )}
+                          {book.originalRegisterTitle && book.originalRegisterTitle !== book.title && (
+                            <p className="mt-0.5 text-[11px] text-slate-500">
+                              Register text: &ldquo;{book.originalRegisterTitle}&rdquo;
+                            </p>
+                          )}
                           <p className="mt-0.5 text-xs text-slate-600">
                             {authorDisplay}
+                            {book.authorKannada ? ` (${book.authorKannada})` : ''}
                             {book.editor ? ` · Ed: ${book.editor}` : ''}
                             {book.setName ? ` · Set: ${book.setName}` : ''}
                             {book.volumeNumber ? ` (${book.volumeNumber})` : ''}
@@ -947,10 +1020,10 @@ export const CataloguePage: React.FC = () => {
                           )}
                           {(book.sourceEntriesCount > 1 ||
                             book.needsDuplicateReview ||
-                            book.hasIncompleteTitle) && (
+                            isBookIncompleteTitle(book)) && (
                             <p className="mt-0.5 text-[11px] font-medium text-[#B45309]">
                               {[
-                                book.hasIncompleteTitle ? 'Incomplete / unreadable title' : '',
+                                isBookIncompleteTitle(book) ? 'Incomplete / unreadable title' : '',
                                 book.sourceEntriesCount > 1
                                   ? `${book.sourceEntriesCount} source entries`
                                   : '',
@@ -1049,7 +1122,7 @@ export const CataloguePage: React.FC = () => {
 
           {/* Mobile Card List */}
           <div className="divide-y divide-[#EFECE4] md:hidden">
-            {filteredBooks.map((book) => {
+            {paginatedBooks.map((book) => {
               const avail = getBookAvailability(book.id);
               const isSelected = selectedSet.has(book.id);
               return (
@@ -1074,8 +1147,14 @@ export const CataloguePage: React.FC = () => {
                         <p className="font-semibold text-[#0F2342] hover:text-[#0D7377]">
                           {book.title}
                         </p>
+                        {book.titleKannada && (
+                          <p className="mt-0.5 text-xs font-medium text-[#0D7377]">
+                            {book.titleKannada}
+                          </p>
+                        )}
                         <p className="mt-0.5 text-xs text-slate-500">
                           {book.author || 'Author to be confirmed'}
+                          {book.authorKannada ? ` (${book.authorKannada})` : ''}
                           {book.coAuthors ? ` & ${book.coAuthors}` : ''}
                         </p>
                         {(book.series || book.publisher || book.isbn) && (
@@ -1119,10 +1198,10 @@ export const CataloguePage: React.FC = () => {
 
                   {(book.sourceEntriesCount > 1 ||
                     book.needsDuplicateReview ||
-                    book.hasIncompleteTitle) && (
+                    isBookIncompleteTitle(book)) && (
                     <p className="text-[11px] font-medium text-[#B45309]">
                       {[
-                        book.hasIncompleteTitle ? 'Incomplete title' : '',
+                        isBookIncompleteTitle(book) ? 'Incomplete title' : '',
                         book.sourceEntriesCount > 1
                           ? `${book.sourceEntriesCount} source entries`
                           : '',
@@ -1167,6 +1246,58 @@ export const CataloguePage: React.FC = () => {
                 </div>
               );
             })}
+          </div>
+
+          {/* Pagination Footer (25 / 50 / 100 per page for 5,000+ catalogue scalability) */}
+          <div className="flex flex-col gap-3 border-t border-[#E6E1D6] bg-[#FAF8F4] px-4 py-3 text-xs text-slate-600 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-3">
+              <span className="tabular-nums">
+                Showing{' '}
+                <strong className="text-[#0F2342]">
+                  {(safePage - 1) * pageSize + 1}–
+                  {Math.min(safePage * pageSize, filteredBooks.length)}
+                </strong>{' '}
+                of <strong className="text-[#0F2342]">{filteredBooks.length.toLocaleString()}</strong>{' '}
+                {filteredBooks.length === 1 ? 'title' : 'titles'}
+              </span>
+              <select
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value));
+                  setCurrentPage(1);
+                }}
+                aria-label="Catalogue rows per page"
+                className="rounded-md border border-[#DCD6C8] bg-white px-2 py-1 text-xs text-[#0F2342]"
+              >
+                <option value={25}>25 / page</option>
+                <option value={50}>50 / page</option>
+                <option value={100}>100 / page</option>
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className="inline-flex items-center gap-1 rounded-md border border-[#DCD6C8] bg-white px-2.5 py-1 font-medium text-[#0F2342] hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+                Previous
+              </button>
+              <span className="font-mono text-xs text-[#0F2342] tabular-nums">
+                Page {safePage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                className="inline-flex items-center gap-1 rounded-md border border-[#DCD6C8] bg-white px-2.5 py-1 font-medium text-[#0F2342] hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
+              >
+                Next
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         </section>
       )}

@@ -74,6 +74,16 @@
     page-break-inside: avoid;
   }
 
+  .print-accession-register {
+    color: #0f2342 !important;
+    background: #ffffff !important;
+  }
+
+  .print-accession-register td,
+  .print-accession-register th {
+    border-color: #64748b !important;
+  }
+
   table {
     width: 100% !important;
     border-collapse: collapse !important;

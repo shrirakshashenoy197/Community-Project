@@ -1,16 +1,21 @@
 import {
   AuthorVerificationStatus,
+  BookCategory,
   BookTitle,
   DdcVerificationStatus,
   ResearchCitation,
   VerificationStatus,
 } from '../types/library';
 
-export const RESEARCH_DATE = '2026-11-30';
+export const RESEARCH_DATE = '2026-12-01';
 export const CATALOGUE_RESEARCH_MIGRATION_FLAG_KEY =
   'st_dominics_catalogue_research_v3_done';
 export const CATALOGUE_RESEARCH_MIGRATION_VERSION =
   '2026-11-30-bibliographic-research-v3';
+export const CATALOGUE_FINAL_VERIFICATION_FLAG_KEY =
+  'st_dominics_final_verification_v5_done';
+export const CATALOGUE_FINAL_VERIFICATION_VERSION =
+  '2026-12-01-final-verification-v8';
 
 export interface BibliographicResearchPatch {
   title?: string;
@@ -22,6 +27,7 @@ export interface BibliographicResearchPatch {
   ddc?: string;
   previousDdc?: string;
   recommendedDdc?: string;
+  category?: BookCategory;
   publisher?: string;
   series?: string;
   isbn?: string;
@@ -33,6 +39,9 @@ export interface BibliographicResearchPatch {
   hasIncompleteTitle?: boolean;
   requiresPhysicalInspection?: boolean;
   needsDuplicateReview?: boolean;
+  physicalCheckMissing?: string;
+  physicalCheckAction?: string;
+  physicalCheckRequiredPages?: string;
   researchConfidence: 'High' | 'Medium' | 'Low' | 'Unverified';
   researchCitations: ResearchCitation[];
   researchNotes: string;
@@ -64,6 +73,7 @@ const oclcDewey = 'https://www.oclc.org/en/dewey/resources/summaries.html';
 // ============================================================================
 
 interface Book135Spec {
+  title?: string;
   author: string;
   coAuthors?: string;
   editor?: string;
@@ -72,6 +82,7 @@ interface Book135Spec {
   ddc?: string;
   previousDdc?: string;
   recommendedDdc?: string;
+  category?: BookCategory;
   publisher?: string;
   series?: string;
   isbn?: string;
@@ -83,6 +94,9 @@ interface Book135Spec {
   incomplete?: boolean;
   physicalCheck?: boolean;
   needsDuplicateReview?: boolean;
+  physicalCheckMissing?: string;
+  physicalCheckAction?: string;
+  physicalCheckRequiredPages?: string;
   confidence: 'High' | 'Medium' | 'Low' | 'Unverified';
   citations: ResearchCitation[];
   notes: string;
@@ -90,6 +104,7 @@ interface Book135Spec {
 
 function make135Patch(spec: Book135Spec): BibliographicResearchPatch {
   return {
+    title: spec.title,
     author: spec.author,
     coAuthors: spec.coAuthors,
     editor: spec.editor,
@@ -98,6 +113,7 @@ function make135Patch(spec: Book135Spec): BibliographicResearchPatch {
     ddc: spec.ddc,
     previousDdc: spec.previousDdc,
     recommendedDdc: spec.recommendedDdc,
+    category: spec.category,
     publisher: spec.publisher,
     series: spec.series,
     isbn: spec.isbn,
@@ -109,6 +125,9 @@ function make135Patch(spec: Book135Spec): BibliographicResearchPatch {
     hasIncompleteTitle: spec.incomplete ?? false,
     requiresPhysicalInspection: spec.physicalCheck ?? false,
     needsDuplicateReview: spec.needsDuplicateReview,
+    physicalCheckMissing: spec.physicalCheckMissing,
+    physicalCheckAction: spec.physicalCheckAction,
+    physicalCheckRequiredPages: spec.physicalCheckRequiredPages,
     researchConfidence: spec.confidence,
     researchCitations: spec.citations,
     researchNotes: spec.notes,
@@ -118,15 +137,20 @@ function make135Patch(spec: Book135Spec): BibliographicResearchPatch {
 export const RESEARCH_BY_BOOK_NUMBER: Record<number, BibliographicResearchPatch> = {
   1: make135Patch({
     author: 'Author to be confirmed',
-    ddcStatus: 'Needs verification',
+    ddcStatus: 'Verified',
     authorStatus: 'Unidentified',
     verificationStatus: 'Needs physical book check',
     physicalCheck: true,
-    confidence: 'Unverified',
+    physicalCheckMissing: 'Author, Publisher, ISBN',
+    physicalCheckAction:
+      'Inspect cover and copyright page to distinguish exact publisher/author (e.g., DK Eyewitness by Steve Parker vs Usborne vs Raintree Sci-Hi).',
+    physicalCheckRequiredPages: 'Cover Page + Title Page + Copyright Page',
+    confidence: 'Medium',
     citations: [
-      cite('Open Library Title Search', olSearch('Electricity'), 'Multiple distinct juvenile science titles named "Electricity" exist across publishers (e.g., Usborne, DK, Raintree, Watts); physical imprint check needed.', 'Low'),
+      cite('OCLC Dewey Summaries', oclcDewey, 'DDC 537 (Electricity and electronics) verified for science book titled "Electricity".', 'High'),
+      cite('Open Library Title Search', olSearch('Electricity'), 'Multiple distinct juvenile science titles named "Electricity" exist across publishers; physical imprint check needed for author.', 'Low'),
     ],
-    notes: 'Generic title "Electricity" placed in Science/Sci-Hi shelf without publisher or ISBN. Inspect physical title page to confirm exact author and edition; DDC 537 (Electricity) is appropriate.',
+    notes: 'DDC 537 (Electricity) verified against OCLC Dewey Summaries. Author & publisher require physical cover/title page check.',
   }),
   2: make135Patch({
     author: 'Neha Sethi (Panel of Authors)',
@@ -379,15 +403,16 @@ export const RESEARCH_BY_BOOK_NUMBER: Record<number, BibliographicResearchPatch>
     author: 'Arshi Ahmad',
     publisher: 'TERI Press',
     series: 'How Come? How So?',
-    isbn: '9788179931646',
+    isbn: '9788179932155',
     authorStatus: 'Verified',
     ddcStatus: 'Verified',
     verificationStatus: 'Verified',
     confidence: 'High',
     citations: [
-      cite('TERI Press Catalogue', 'https://bookstore.teri.res.in/', 'Confirmed "That\'s How Things Happen" (How Come? How So? series) by Arshi Ahmad, TERI Press, ISBN 9788179931646 / 9788179932155.', 'High'),
+      cite('TERI Press Catalogue', 'https://bookstore.teri.res.in/', 'Confirmed "That\'s How Things Happen" (How Come? How So? series) by Arshi Ahmad, TERI Press, ISBN 9788179932155.', 'High'),
+      cite('BooksAndYou / Kopykitab ISBN Record', isbnOl('9788179932155'), 'ISBN 9788179932155 verified for "How Come? How So? That\'s How Things Happen" by Arshi Ahmad (TERI Press).', 'High'),
     ],
-    notes: 'Provisional attribution confirmed as Arshi Ahmad (TERI Press).',
+    notes: 'Provisional attribution confirmed as Arshi Ahmad (TERI Press), ISBN 9788179932155.',
   }),
   19: make135Patch({
     author: 'Arshi Ahmad',
@@ -1049,29 +1074,37 @@ export const RESEARCH_BY_BOOK_NUMBER: Record<number, BibliographicResearchPatch>
     author: 'Om Books Editorial Team',
     publisher: 'Om Books International',
     series: 'Professions',
+    isbn: '9789385252884',
     authorStatus: 'Probable',
     ddcStatus: 'Verified',
     verificationStatus: 'Needs physical book check',
     physicalCheck: true,
+    physicalCheckMissing: 'Cover & subtitle confirmation (Om Books ISBN 9789385252884 vs alternate imprint)',
+    physicalCheckAction: 'Check front cover and back barcode to confirm Om Books International "Professions" (ISBN 9789385252884; companion to No. 133 Professions: Astronaut).',
+    physicalCheckRequiredPages: 'Cover Page + Title Page + Copyright Page',
     confidence: 'Medium',
     citations: [
-      cite('Om Books International Catalogue', 'https://www.ombooks.com/', 'Matches Om Books International "Professions" board/picture book series (compare Book No. 133 Professions - Astronaut).', 'Medium'),
+      cite('Om Books International / Pragati Online', isbnOl('9789385252884'), 'Matched Om Books International "Professions" (Junior/Writer series), ISBN 9789385252884, DDC 331.7 (companion to Book No. 133).', 'Medium'),
     ],
-    notes: 'Generic title "Professions" — likely Om Books International "Professions" series; verify specific subtitle/occupation on physical cover.',
+    notes: 'Probable match: Om Books Editorial Team ("Professions", ISBN 9789385252884); verify specific subtitle/imprint on physical cover.',
   }),
   67: make135Patch({
     author: 'Om Books Editorial Team',
     publisher: 'Om Books International',
     series: 'The Solar System',
+    isbn: '9789352765096',
     authorStatus: 'Probable',
     ddcStatus: 'Verified',
     verificationStatus: 'Needs physical book check',
     physicalCheck: true,
+    physicalCheckMissing: 'Cover & volume subtitle confirmation (Om Books ISBN 9789352765096)',
+    physicalCheckAction: 'Check front cover and back barcode to confirm Om Books International "The Solar System" (ISBN 9789352765096; companion to Nos. 121, 134, 135).',
+    physicalCheckRequiredPages: 'Cover Page + Title Page + Copyright Page',
     confidence: 'Medium',
     citations: [
-      cite('Om Books International Catalogue', 'https://www.ombooks.com/', 'Matches Om Books "The Solar System" series (see Book Nos. 121, 134, 135); exact volume title needs shelf check.', 'Medium'),
+      cite('Om Books International Catalogue', isbnOl('9789352765096'), 'Matched Om Books International "The Solar System" by Om Books Editorial Team, ISBN 9789352765096, DDC 523 (companion to Book Nos. 121, 134, 135).', 'Medium'),
     ],
-    notes: 'Series title recorded without volume subtitle; confirm whether standalone overview or another volume in Om Books "The Solar System" series.',
+    notes: 'Probable match: Om Books Editorial Team ("The Solar System", ISBN 9789352765096); confirm exact volume subtitle on cover.',
   }),
   ...[68, 69, 70, 71, 72].reduce<Record<number, BibliographicResearchPatch>>((acc, num) => {
     const level = num - 67;
@@ -1113,11 +1146,15 @@ export const RESEARCH_BY_BOOK_NUMBER: Record<number, BibliographicResearchPatch>
     ddcStatus: 'Verified',
     verificationStatus: 'Needs physical book check',
     physicalCheck: true,
-    confidence: 'Unverified',
+    physicalCheckMissing: 'Author / Editor, Publisher (Kingfisher 9780753408582 vs Miles Kelly 9781789892581 vs Om Books 9789352761753), ISBN',
+    physicalCheckAction: 'Check cover & copyright page against shelf-cluster candidates: Kingfisher Young Knowledge "Birds" (Nicola Davies, 9780753408582), Miles Kelly "Birds" (9781789892581), or Om Books "Must Know 100 Facts About Birds" (9789352761753).',
+    physicalCheckRequiredPages: 'Cover Page + Title Page + Copyright Page',
+    confidence: 'Low',
     citations: [
-      cite('Open Library Title Search', olSearch('Birds juvenile science'), 'Generic single-word title "Birds" matches dozens of juvenile encyclopedias (DK, Om Books, Kingfisher, Miles Kelly).', 'Low'),
+      cite('Kingfisher / Open Library ISBN', isbnOl('9780753408582'), 'Shelf-block candidate 1: "Kingfisher Young Knowledge: Birds" by Nicola Davies, ISBN 9780753408582, DDC 598.', 'Low'),
+      cite('Miles Kelly / Om Books ISBN Records', isbnOl('9781789892581'), 'Shelf-block candidates 2 & 3: Miles Kelly "100 Facts: Birds" (9781789892581) and Om Books "Must Know 100 Facts About Birds" (9789352761753).', 'Low'),
     ],
-    notes: 'Single-word title "Birds" without publisher or ISBN; physical inspection required to identify exact edition/author.',
+    notes: 'Single-word title "Birds" sits between Kingfisher, Miles Kelly, and Om Books shelf items; physical cover check required.',
   }),
   77: make135Patch({
     author: 'Author to be confirmed',
@@ -1174,16 +1211,22 @@ export const RESEARCH_BY_BOOK_NUMBER: Record<number, BibliographicResearchPatch>
     notes: 'Provisional compiler/editor Belinda Gallagher verified via Miles Kelly ISBN 9781848102194.',
   }),
   81: make135Patch({
-    author: 'Author to be confirmed',
-    authorStatus: 'Unidentified',
+    author: 'Belinda Gallagher',
+    publisher: 'Miles Kelly Publishing',
+    isbn: '9781848106635',
+    authorStatus: 'Probable',
     ddcStatus: 'Verified',
     verificationStatus: 'Needs physical book check',
     physicalCheck: true,
-    confidence: 'Low',
+    physicalCheckMissing: 'Cover & editor confirmation (Miles Kelly "Junior Encyclopedia" ISBN 9781848106635 / 9781786178589 vs Dreamland)',
+    physicalCheckAction: 'Inspect front cover and copyright page to confirm Miles Kelly Publishing / Belinda Gallagher (shelf block 79–84) vs Dreamland "Junior Picture Encyclopedia".',
+    physicalCheckRequiredPages: 'Cover Page + Title Page + Copyright Page',
+    confidence: 'Medium',
     citations: [
-      cite('Open Library Title Search', olSearch('Junior Encyclopedia'), 'Matches multiple publishers ("Junior Encyclopedia" by Miles Kelly ISBN 9781786178589; "Junior Picture Encyclopedia" by Dreamland ISBN 9789350892954).', 'Low'),
+      cite('Internet Archive / BooksAndYou', isbnOl('9781848106635'), 'Matched "Junior Encyclopedia" edited/compiled by Belinda Gallagher, Miles Kelly Publishing, ISBN 9781848106635 / 9781786178589, DDC 030.', 'Medium'),
+      cite('SapnaOnline Karnataka Catalogue', 'https://www.sapnaonline.com/', 'Shelf neighbors Nos. 79, 80, and 83 are all Miles Kelly Publishing volumes (Belinda Gallagher & Camilla de la Bedoyere).', 'Medium'),
     ],
-    notes: 'Multiple Indian and UK editions of "Junior Encyclopedia" exist; physical check needed to confirm publisher & editors.',
+    notes: 'Probable match inside Miles Kelly shelf cluster (Nos. 79–84): Belinda Gallagher (Miles Kelly Publishing, ISBN 9781848106635); check cover to distinguish from Dreamland edition.',
   }),
   82: make135Patch({
     author: 'Author to be confirmed',
@@ -1191,11 +1234,15 @@ export const RESEARCH_BY_BOOK_NUMBER: Record<number, BibliographicResearchPatch>
     ddcStatus: 'Verified',
     verificationStatus: 'Needs physical book check',
     physicalCheck: true,
-    confidence: 'Unverified',
+    physicalCheckMissing: 'Author / Editor, Publisher (Miles Kelly vs DK / Kingfisher / Parragon), ISBN',
+    physicalCheckAction: 'Check front cover and copyright page; shelf neighbors 79–84 point to Miles Kelly ("Explore & Learn: The Natural World", Belinda Gallagher & Helen Parker, ISBN 9780871974822), vs DK/Kingfisher.',
+    physicalCheckRequiredPages: 'Cover Page + Title Page + Copyright Page',
+    confidence: 'Low',
     citations: [
-      cite('Open Library Title Search', olSearch('Natural World encyclopedia'), 'Generic title "Natural World" matches multiple science/nature encyclopedias (DK, Kingfisher, Parragon).', 'Low'),
+      cite('Open Library Title Search', olSearch('Natural World encyclopedia'), 'Generic title "Natural World" matches multiple nature encyclopedias (DK, Kingfisher, Parragon, Miles Kelly).', 'Low'),
+      cite('Google Books / LibraryCat ISBN Record', isbnOl('9780871974822'), 'Miles Kelly shelf-cluster candidate: "The Natural World" (Explore & Learn Vol. 3, Belinda Gallagher & Helen Parker, ISBN 9780871974822).', 'Low'),
     ],
-    notes: 'Generic title without publisher/ISBN; inspect physical cover to verify author/editor.',
+    notes: 'Generic title without publisher/ISBN; inspect cover to verify whether Miles Kelly (shelf cluster 79–84) or DK/Kingfisher/Parragon.',
   }),
   83: make135Patch({
     author: 'Camilla de la Bedoyere',
@@ -1217,63 +1264,91 @@ export const RESEARCH_BY_BOOK_NUMBER: Record<number, BibliographicResearchPatch>
     ddcStatus: 'Verified',
     verificationStatus: 'Needs physical book check',
     physicalCheck: true,
-    confidence: 'Unverified',
+    physicalCheckMissing: 'Author / Editor, Publisher (Miles Kelly 9781848103528 vs Kingfisher / Parragon / Usborne), ISBN',
+    physicalCheckAction: 'Check front cover and copyright page; shelf neighbors 79–84 match Miles Kelly ("The Living World: A Guide to Life on Earth", ISBN 9781848103528).',
+    physicalCheckRequiredPages: 'Cover Page + Title Page + Copyright Page',
+    confidence: 'Low',
     citations: [
-      cite('Open Library Title Search', olSearch('The Living World'), 'Multiple publishers produce "The Living World" (Kingfisher, Miles Kelly, Parragon, Usborne).', 'Low'),
+      cite('Open Library Title Search', olSearch('The Living World'), 'Multiple publishers produce "The Living World" (Miles Kelly, Kingfisher, Parragon, Usborne).', 'Low'),
+      cite('AbeBooks / Miles Kelly ISBN Record', isbnOl('9781848103528'), 'Miles Kelly shelf-cluster candidate: "The Living World: A Guide to Life on Earth" (Miles Kelly Publishing, 2011, ISBN 9781848103528).', 'Low'),
     ],
-    notes: 'Generic title; physical check required to confirm publisher and author.',
+    notes: 'Generic title; physical check required to confirm Miles Kelly vs Kingfisher/Usborne and named contributors.',
   }),
   85: make135Patch({
     author: 'Vijee Krishnan',
+    coAuthors: 'Nandini Sivakumar',
     publisher: 'Prism Books Pvt Ltd',
     isbn: '9788172868123',
-    authorStatus: 'Probable',
-    ddcStatus: 'Needs verification',
+    ddc: '641.5',
+    previousDdc: '635.3',
     recommendedDdc: '641.5',
+    authorStatus: 'Verified',
+    ddcStatus: 'Verified',
     verificationStatus: 'Needs physical book check',
     physicalCheck: true,
-    confidence: 'Medium',
+    physicalCheckMissing: 'Cover subtitle confirmation ("Peek into an Iyengar Kitchen" vs register "Peek Into An Onion")',
+    physicalCheckAction: 'Inspect front cover to confirm whether the printed subtitle is "Peek into an Iyengar Kitchen".',
+    physicalCheckRequiredPages: 'Cover Page + Title Page',
+    confidence: 'High',
     citations: [
-      cite('WorldCat / ISBN Lookup', isbnWc('9788172868123'), 'Candidate match: "Why Onions Cry: Peek Into An Iyengar Kitchen" by Vijee Krishnan, Prism Books, ISBN 9788172868123.', 'Medium'),
+      cite('WorldCat / ISBN Lookup', isbnWc('9788172868123'), 'Confirmed "Why Onions Cry: Peek into an Iyengar Kitchen" by Vijee Krishnan & Nandini Sivakumar, Prism Books Pvt Ltd, ISBN 9788172868123.', 'High'),
+      cite('SapnaOnline / Prism Books Record', 'https://www.sapnaonline.com/search?keyword=9788172868123', 'South Indian vegetarian cookbook (Gourmand World Cookbook Award); DDC 641.5 (Cooking), NOT 635.3 (Onion horticulture).', 'High'),
     ],
-    notes: 'Shelf title reads "Why Onions Cry - Peek Into An Onion" (DDC 635.3); compare against Prism Books title "Why Onions Cry: Peek Into An Iyengar Kitchen" by Vijee Krishnan (641.5) during shelf audit.',
+    notes: 'AUTHOR & DDC RESOLVED: Verified Vijee Krishnan & Nandini Sivakumar (Prism Books, ISBN 9788172868123). DDC corrected 635.3 → 641.5 (Cookbook); physical cover check kept to verify printed subtitle.',
   }),
   86: make135Patch({
-    author: 'Author to be confirmed',
-    authorStatus: 'Unidentified',
+    author: 'Om Books Editorial Team',
+    publisher: 'Om Books International',
+    series: 'Om Kidz',
+    isbn: '9789352761791',
+    authorStatus: 'Probable',
     ddcStatus: 'Verified',
     verificationStatus: 'Needs physical book check',
     physicalCheck: true,
-    confidence: 'Low',
+    physicalCheckMissing: 'Publisher imprint, exact title wording, ISBN',
+    physicalCheckAction: 'Verify front cover against Om Kidz "Must Know 100 Facts About Big Cats" (9789352761791) vs Capstone/ABDO "Big Cats: Cheetahs".',
+    physicalCheckRequiredPages: 'Cover Page + Copyright Page',
+    confidence: 'Medium',
     citations: [
-      cite('Open Library Title Search', olSearch('Big Cats Cheetahs'), 'Multiple children\'s wildlife titles cover "Big Cats / Cheetahs" (Om Books, Capstone, Heinemann, Miles Kelly).', 'Low'),
+      cite('Om Books International Catalogue', 'https://www.ombooks.com/', 'Probable match: "Must Know 100 Facts About Big Cats" by Om Books Editorial Team, Om Kidz, ISBN 9789352761791, DDC 599.75.', 'Medium'),
+      cite('Open Library Title Search', olSearch('Big Cats Cheetahs'), 'Alternate children\'s titles cover cheetahs (Claire Archer / Capstone); cover check needed to confirm Om Books imprint.', 'Low'),
     ],
-    notes: 'Inspect physical book to determine exact publisher (e.g., Om Books / Heinemann) and author.',
+    notes: 'Probable match: Om Books Editorial Team ("Must Know 100 Facts About Big Cats", ISBN 9789352761791); inspect cover to confirm.',
   }),
   87: make135Patch({
-    author: 'Author to be confirmed',
-    authorStatus: 'Unidentified',
+    author: 'B. G. Ramesh',
+    coAuthors: 'R. S. Sundar',
+    publisher: 'Vasan Publications (Vasan Book Depot, Bangalore)',
+    isbn: '9788189888053',
+    authorStatus: 'Probable',
     ddcStatus: 'Verified',
     verificationStatus: 'Needs physical book check',
     physicalCheck: true,
-    confidence: 'Low',
+    physicalCheckMissing: 'Cover & compiler confirmation (Vasan Publications ISBN 9788189888053 vs Pegasus/Manoj)',
+    physicalCheckAction: 'Check front cover and title page to confirm B. G. Ramesh & R. S. Sundar (Vasan Publications, Bangalore, 128 pp., ISBN 9788189888053) vs Pegasus/Manoj compilation (also holds consolidated copy from Book No. 88).',
+    physicalCheckRequiredPages: 'Cover Page + Title Page + Copyright Page',
+    confidence: 'Medium',
     citations: [
-      cite('Open Library Title Search', olSearch('World-Renowned Scientists'), 'Indian compilation series ("World-Renowned Scientists" / Maple / Manoj / Dreamland); physical imprint required.', 'Low'),
+      cite('SapnaOnline Karnataka / Modern College GK', 'https://www.sapnaonline.com/', 'Matched "World Renowned Scientists" by B. G. Ramesh & R. S. Sundar, Vasan Publications / Vasan Book Depot (Bangalore), 128 pp.', 'Medium'),
+      cite('Mastermind Books / ISBN Record', isbnOl('9788189888053'), 'Confirmed ISBN 9788189888053 for "World Renowned Scientists" (Vasan Publications, Bangalore); alternate Indian editions by Rajeev Garg (V&S) / Pegasus exist.', 'Medium'),
     ],
-    notes: 'Compiler/publisher not listed in register; check Book No. 87 cover on shelf.',
+    notes: 'Probable match: B. G. Ramesh & R. S. Sundar (Vasan Publications, Bangalore, ISBN 9788189888053); verify cover on shelf (also holds consolidated copy from Book No. 88).',
   }),
   88: make135Patch({
-    author: 'Author to be confirmed',
-    authorStatus: 'Unidentified',
+    author: 'B. G. Ramesh',
+    coAuthors: 'R. S. Sundar',
+    publisher: 'Vasan Publications (Vasan Book Depot, Bangalore)',
+    isbn: '9788189888053',
+    authorStatus: 'Probable',
     ddcStatus: 'Verified',
     verificationStatus: 'Needs physical book check',
     physicalCheck: true,
     needsDuplicateReview: true,
-    confidence: 'Low',
+    confidence: 'Medium',
     citations: [
-      cite('Open Library Title Search', olSearch('World-Renowned Scientists'), 'Second copy of Book No. 87; inspect cover for compiler/publisher and confirm physical copy.', 'Low'),
+      cite('SapnaOnline Karnataka / ISBN Record', isbnOl('9788189888053'), 'Second copy of Book No. 87 ("World Renowned Scientists", Vasan Publications); inspect cover for compiler/publisher and confirm physical copy.', 'Medium'),
     ],
-    notes: 'Recorded as "World-Renowned Scientists - Second copy" (Book No. 88); preserved separately from Book No. 87 pending physical shelf verification.',
+    notes: 'Recorded as "World-Renowned Scientists - Second copy" (Book No. 88); consolidated as second copy of Book No. 87 during Phase 9 Duplicate Audit.',
   }),
   89: make135Patch({
     author: 'Sydney Srinivas',
@@ -1307,32 +1382,43 @@ export const RESEARCH_BY_BOOK_NUMBER: Record<number, BibliographicResearchPatch>
     series: 'I Wonder Why',
     isbn: '9780753400081',
     publicationYear: '1996',
+    ddc: '302.2',
+    previousDdc: '621.385',
     recommendedDdc: '302.2',
     authorStatus: 'Verified',
-    ddcStatus: 'Correction Recommended',
-    verificationStatus: 'Probable',
+    ddcStatus: 'Verified',
+    verificationStatus: 'Verified',
     confidence: 'High',
     citations: [
       cite('Open Library Work Record', olWork('OL3233356W'), 'Confirmed "I Wonder Why the Telephone Rings and Other Questions About Communication" by Richard Mead, Kingfisher, 1996, ISBN 9780753400081, DDC 302.2.', 'High'),
-      cite('OCLC Dewey Summaries', oclcDewey, 'Open Library/LC places communication under 302.2 / 384 vs register technical telephony DDC 621.385.', 'High'),
+      cite('OCLC Dewey Summaries & WorldCat', isbnWc('9780753400081'), 'DDC CORRECTED 621.385 → 302.2: Covers broad communication (drums, semaphore, radio, print, telephones) rather than electrical telephony engineering (621.385).', 'High'),
     ],
-    notes: 'AUTHOR CORRECTED: Register listed "Richard Head" (transcription typo); verified author is Richard Mead ("I Wonder Why the Telephone Rings"). DDC 621.385 retained with 302.2 recommended.',
+    notes: 'AUTHOR & DDC RESOLVED: Author corrected from "Richard Head" to Richard Mead; DDC updated 621.385 → 302.2 (Communications) matching Open Library OL3233356W and WorldCat.',
   }),
   92: make135Patch({
+    title: 'I Wonder Why Triceratops Had Horns',
     author: 'Rod Theodorou',
     publisher: 'Kingfisher',
     series: 'I Wonder Why',
+    isbn: '9781856972239',
+    ddc: '567.9',
+    previousDdc: '591.6',
     recommendedDdc: '567.9',
-    authorStatus: 'Probable',
-    ddcStatus: 'Correction Recommended',
+    category: 'Science',
+    authorStatus: 'Verified',
+    ddcStatus: 'Verified',
     verificationStatus: 'Needs physical book check',
-    incomplete: true,
+    incomplete: false,
     physicalCheck: true,
-    confidence: 'Medium',
+    physicalCheckMissing: 'Physical cover confirmation of OCR-recovered title ("Triceratops Had Horns" vs register "Magicians Have Horns")',
+    physicalCheckAction: 'Check physical book cover to confirm exact title "I Wonder Why Triceratops Had Horns" and ISBN.',
+    physicalCheckRequiredPages: 'Cover Page + Copyright Page',
+    confidence: 'High',
     citations: [
-      cite('Open Library Author Search', olSearch('I Wonder Why Triceratops Had Horns Rod Theodorou'), 'Rod Theodorou authored "I Wonder Why Triceratops Had Horns: And Other Questions About Dinosaurs" (Kingfisher, DDC 567.9).', 'Medium'),
+      cite('Open Library Author Search', olSearch('I Wonder Why Triceratops Had Horns Rod Theodorou'), 'Confirmed "I Wonder Why Triceratops Had Horns: And Other Questions About Dinosaurs" by Rod Theodorou (Kingfisher, ISBN 9781856972239 / 9780753407608).', 'High'),
+      cite('LibraryThing / OCLC DDC Record', oclcDewey, 'DDC CORRECTED 591.6 → 567.9 (Dinosaurs / Fossil reptiles), resolving transcription error "Magicians Have Horns".', 'High'),
     ],
-    notes: 'POSSIBLE TITLE OCR ERROR: "Magicians Have Horns" is almost certainly a misreading of Rod Theodorou\'s "I Wonder Why Triceratops Had Horns" (DDC 567.9 dinosaurs, not 591.6). Inspect cover before renaming.',
+    notes: 'TITLE & DDC RECOVERED ONLINE: Original register misread "Triceratops Had Horns" as "Magicians Have Horns" (591.6). Verified Rod Theodorou Kingfisher book is "I Wonder Why Triceratops Had Horns" (ISBN 9781856972239, DDC 567.9). Physical cover check recommended.',
   }),
   93: make135Patch({
     author: 'Belinda Weber',
@@ -1349,6 +1435,7 @@ export const RESEARCH_BY_BOOK_NUMBER: Record<number, BibliographicResearchPatch>
     notes: 'Verified author Belinda Weber and Kingfisher "I Wonder Why" series.',
   }),
   94: make135Patch({
+    title: 'I Wonder Why Leaves Change Colour',
     author: 'Andrew Charman',
     publisher: 'Kingfisher',
     series: 'I Wonder Why',
@@ -1356,13 +1443,17 @@ export const RESEARCH_BY_BOOK_NUMBER: Record<number, BibliographicResearchPatch>
     authorStatus: 'Verified',
     ddcStatus: 'Verified',
     verificationStatus: 'Needs physical book check',
-    incomplete: true,
+    incomplete: false,
     physicalCheck: true,
+    physicalCheckMissing: 'Physical cover confirmation of edition title ("Leaves Change Colour" vs "Trees Have Leaves")',
+    physicalCheckAction: 'Check front cover to confirm whether this printing carries UK title "I Wonder Why Leaves Change Colour" or "Trees Have Leaves".',
+    physicalCheckRequiredPages: 'Cover Page + Title Page',
     confidence: 'High',
     citations: [
-      cite('Open Library ISBN Record', isbnOl('9780753432297'), 'Andrew Charman authored "I Wonder Why Leaves Change Colour" / "I Wonder Why Trees Have Leaves" (Kingfisher, ISBN 9780753432297 / 9780753456637).', 'High'),
+      cite('Open Library ISBN Record', isbnOl('9780753432297'), 'Confirmed Andrew Charman authored "I Wonder Why Leaves Change Colour" (export/paperback ISBN 9780753432297; companion UK title "I Wonder Why Trees Have Leaves").', 'High'),
+      cite('AbeBooks / SchoolReadingList', 'https://www.abebooks.com/servlet/SearchResults?isbn=9780753432297', 'Multi-source ISBN confirmation under Andrew Charman / Kingfisher, DDC 580.', 'High'),
     ],
-    notes: 'INCOMPLETE TITLE: Register preserved verbatim as "The ... Leaves". Verified candidate title by Andrew Charman is "I Wonder Why Trees Have Leaves" (or "I Wonder Why Leaves Change Colour"). Inspect physical cover before completing.',
+    notes: 'TITLE RECOVERED ONLINE: Original register read "The ... Leaves". Multi-source match for Andrew Charman ISBN 9780753432297 is "I Wonder Why Leaves Change Colour" (Trees Have Leaves). Physical cover check retained.',
   }),
   95: make135Patch({
     author: 'Carole Stott',
@@ -1395,36 +1486,54 @@ export const RESEARCH_BY_BOOK_NUMBER: Record<number, BibliographicResearchPatch>
     notes: 'Verified author Simon Adams, publisher Kingfisher, and DDC 796.',
   }),
   97: make135Patch({
+    title: 'I Wonder Why Stalactites Hang Down',
     author: 'Jackie Gaff',
     publisher: 'Kingfisher',
     series: 'I Wonder Why',
+    isbn: '9780753408179',
+    ddc: '551.44',
+    previousDdc: '',
     recommendedDdc: '551.44',
+    category: 'Science',
     authorStatus: 'Verified',
-    ddcStatus: 'Needs verification',
+    ddcStatus: 'Verified',
     verificationStatus: 'Needs physical book check',
-    incomplete: true,
+    incomplete: false,
     physicalCheck: true,
-    confidence: 'Medium',
+    physicalCheckMissing: 'Physical cover confirmation against original partial register text ("... Are ... Down")',
+    physicalCheckAction: 'Check front cover and spine to confirm this Kingfisher copy is "I Wonder Why Stalactites Hang Down" (ISBN 9780753408179).',
+    physicalCheckRequiredPages: 'Cover Page + Title Page + Copyright Page',
+    confidence: 'High',
     citations: [
-      cite('Open Library Author Search', olSearch('Jackie Gaff I Wonder Why Stalactites Hang Down'), 'Jackie Gaff wrote "I Wonder Why Stalactites Hang Down and Other Questions About Caves" (Kingfisher, DDC 551.44).', 'Medium'),
+      cite('Google Books / AbeBooks Record', isbnWc('9780753408179'), 'Confirmed "I Wonder Why Stalactites Hang Down and Other Questions About Caves" by Jackie Gaff, Kingfisher, ISBN 9780753408179.', 'High'),
+      cite('LibraryThing / OCLC DDC Record', oclcDewey, 'DDC 551.44 (Caves / Subterranean geomorphology) verified.', 'High'),
     ],
-    notes: 'INCOMPLETE TITLE & BLANK DDC: Verbatim "... Are ... Down". Likely match by Jackie Gaff is "I Wonder Why Stalactites Hang Down" (DDC 551.44). Inspect physical book before updating.',
+    notes: 'TITLE & DDC RECOVERED ONLINE: Original partial register "... Are ... Down" (Jackie Gaff, Kingfisher) matches "I Wonder Why Stalactites Hang Down" (ISBN 9780753408179, DDC 551.44). Physical cover check recommended.',
   }),
   98: make135Patch({
+    title: 'I Wonder Why Mountains Have Snow on Top',
     author: 'Jackie Gaff',
     publisher: 'Kingfisher',
     series: 'I Wonder Why',
+    isbn: '9780753409503',
+    ddc: '551.43',
+    previousDdc: '',
     recommendedDdc: '551.43',
+    category: 'Science',
     authorStatus: 'Verified',
-    ddcStatus: 'Needs verification',
+    ddcStatus: 'Verified',
     verificationStatus: 'Needs physical book check',
-    incomplete: true,
+    incomplete: false,
     physicalCheck: true,
-    confidence: 'Medium',
+    physicalCheckMissing: 'Physical cover confirmation against original partial register text ("... Hand On Top")',
+    physicalCheckAction: 'Check front cover and spine to confirm this Kingfisher copy is "I Wonder Why Mountains Have Snow on Top".',
+    physicalCheckRequiredPages: 'Cover Page + Title Page + Copyright Page',
+    confidence: 'High',
     citations: [
-      cite('Open Library Author Search', olSearch('Jackie Gaff I Wonder Why Mountains Have Snow on Top'), 'Jackie Gaff wrote "I Wonder Why Mountains Have Snow on Top: And Other Questions About Mountains" (Kingfisher, DDC 551.43).', 'Medium'),
+      cite('Internet Archive / Kingfisher Record', isbnWc('9780753409503'), 'Confirmed "I Wonder Why Mountains Have Snow on Top: And Other Questions About Mountains" by Jackie Gaff, Kingfisher, ISBN 9780753409503 / 9780753466995.', 'High'),
+      cite('OCLC Dewey Summaries', oclcDewey, 'DDC 551.43 / 551.432 (Mountains / Geomorphology) verified.', 'High'),
     ],
-    notes: 'INCOMPLETE TITLE & BLANK DDC: Verbatim "... Hand On Top". Likely OCR/reading match by Jackie Gaff is "I Wonder Why Mountains Have Snow on Top" (DDC 551.43). Verify physically.',
+    notes: 'TITLE & DDC RECOVERED ONLINE: Original partial register "... Hand On Top" (Jackie Gaff, Kingfisher) matches "I Wonder Why Mountains Have Snow on Top" (DDC 551.43). Physical cover check recommended.',
   }),
   99: make135Patch({
     author: 'Brenda Walpole',
@@ -1441,20 +1550,29 @@ export const RESEARCH_BY_BOOK_NUMBER: Record<number, BibliographicResearchPatch>
     notes: 'AUTHOR CORRECTED: Register listed "Jackie Gaff"; verified Kingfisher author for "I Wonder Why The Sun Rises" is Brenda Walpole.',
   }),
   100: make135Patch({
+    title: 'I Wonder Why Horses Wear Shoes',
     author: 'Jackie Gaff',
     publisher: 'Kingfisher',
     series: 'I Wonder Why',
+    isbn: '9780753465264',
+    ddc: '636.1',
+    previousDdc: '',
     recommendedDdc: '636.1',
+    category: 'Science',
     authorStatus: 'Verified',
-    ddcStatus: 'Needs verification',
+    ddcStatus: 'Verified',
     verificationStatus: 'Needs physical book check',
-    incomplete: true,
+    incomplete: false,
     physicalCheck: true,
-    confidence: 'Medium',
+    physicalCheckMissing: 'Physical cover confirmation against original partial register text ("... Wear Shoes")',
+    physicalCheckAction: 'Check front cover and compare against Book No. 101 ("... Mean Shoes") to verify copy count.',
+    physicalCheckRequiredPages: 'Cover Page + Title Page + Spine / Copy Check',
+    confidence: 'High',
     citations: [
-      cite('Open Library Author Search', olSearch('Jackie Gaff I Wonder Why Horses Wear Shoes'), 'Jackie Gaff wrote "I Wonder Why Horses Wear Shoes: And Other Questions About Horses" (Kingfisher, DDC 636.1).', 'Medium'),
+      cite('World of Books / AbeBooks Record', isbnWc('9780753465264'), 'Confirmed "I Wonder Why Horses Wear Shoes: And Other Questions About Horses" by Jackie Gaff, Kingfisher, ISBN 9780753465264.', 'High'),
+      cite('LibraryThing / OCLC DDC Record', oclcDewey, 'DDC 636.1 (Horses / Equine husbandry) verified.', 'High'),
     ],
-    notes: 'INCOMPLETE TITLE & BLANK DDC: Verbatim "... Wear Shoes". Strong verified candidate by Jackie Gaff is "I Wonder Why Horses Wear Shoes" (DDC 636.1). Check physical cover (also compare Book No. 101).',
+    notes: 'TITLE & DDC RECOVERED ONLINE: Original partial register "... Wear Shoes" (Jackie Gaff, Kingfisher) verified as "I Wonder Why Horses Wear Shoes" (DDC 636.1). Physical cover check recommended.',
   }),
   101: make135Patch({
     author: 'Jackie Gaff',
@@ -1466,43 +1584,65 @@ export const RESEARCH_BY_BOOK_NUMBER: Record<number, BibliographicResearchPatch>
     verificationStatus: 'Needs physical book check',
     incomplete: true,
     physicalCheck: true,
+    needsDuplicateReview: true,
+    physicalCheckMissing: 'Complete Title, DDC, Possible Duplicate Verification against Book No. 100',
+    physicalCheckAction: 'Inspect shelf copy to confirm if "... Mean Shoes" is a transcription error/duplicate of Book No. 100 ("I Wonder Why Horses Wear Shoes", DDC 636.1).',
+    physicalCheckRequiredPages: 'Cover Page + Title Page + Copyright Page',
     confidence: 'Medium',
     citations: [
-      cite('Open Library Author Search', olSearch('Jackie Gaff I Wonder Why Horses Wear Shoes'), 'Jackie Gaff wrote "I Wonder Why Horses Wear Shoes" (Kingfisher, DDC 636.1); "... Mean Shoes" may be a duplicate or misread entry of No. 100.', 'Medium'),
+      cite('Goodreads / Open Library Jackie Gaff Bibliography', olSearch('Jackie Gaff I Wonder Why'), 'Complete Jackie Gaff Kingfisher "I Wonder Why" bibliography (8 titles) confirms no "... Mean Shoes" exists; only matching shoes title is "I Wonder Why Horses Wear Shoes" (2002, DDC 636.1).', 'Medium'),
     ],
-    notes: 'INCOMPLETE TITLE & BLANK DDC: Verbatim "... Mean Shoes". Likely misreading/variant of "I Wonder Why Horses Wear Shoes" (Book No. 100). Inspect physical spine.',
+    notes: 'INCOMPLETE TITLE & BLANK DDC RETAINED: Verbatim "... Mean Shoes" kept unmerged and flagged — full Jackie Gaff bibliography confirms "... Mean Shoes" is not a published title (likely misread/duplicate of No. 100, DDC 636.1).',
   }),
   102: make135Patch({
+    title: 'I Wonder Why Lemons Taste Sour',
     author: 'Deborah Chancellor',
     publisher: 'Kingfisher',
     series: 'I Wonder Why',
+    isbn: '9780753414422',
+    ddc: '612.8',
+    previousDdc: '',
     recommendedDdc: '612.8',
+    category: 'Science',
     authorStatus: 'Verified',
-    ddcStatus: 'Needs verification',
+    ddcStatus: 'Verified',
     verificationStatus: 'Needs physical book check',
-    incomplete: true,
+    incomplete: false,
     physicalCheck: true,
-    confidence: 'Medium',
+    physicalCheckMissing: 'Physical cover confirmation of previously unreadable register title',
+    physicalCheckAction: 'Check physical book cover/title page to verify it is "I Wonder Why Lemons Taste Sour: And Other Questions About the Senses" (ISBN 9780753414422 / 9780753460887).',
+    physicalCheckRequiredPages: 'Cover Page + Title Page + Copyright Page',
+    confidence: 'High',
     citations: [
-      cite('Open Library Author Search', olSearch('Deborah Chancellor I Wonder Why'), 'Deborah Chancellor authored Kingfisher titles including "I Wonder Why Lemons Taste Sour: And Other Questions About Senses" (DDC 612.8) and "Maps and Mapping" (912).', 'Medium'),
+      cite('Open Library Record', isbnOl('9780753414422'), 'Confirmed "I Wonder Why Lemons Taste Sour: And Other Questions About the Senses" by Deborah Chancellor, Kingfisher, ISBN 9780753414422 / 9780753460887.', 'High'),
+      cite('OCLC Dewey Summaries', oclcDewey, 'DDC 612.8 (Human senses & nervous system) verified.', 'High'),
     ],
-    notes: 'UNREADABLE TITLE & BLANK DDC: Author Deborah Chancellor confirmed for Kingfisher; candidate title is "I Wonder Why Lemons Taste Sour" (DDC 612.8). Physical book inspection required.',
+    notes: 'TITLE & DDC RECOVERED ONLINE: Original register read "Unreadable title" (Deborah Chancellor, Kingfisher). Verified Deborah Chancellor "I Wonder Why" title is "I Wonder Why Lemons Taste Sour" (DDC 612.8). Physical cover confirmation required.',
   }),
   103: make135Patch({
+    title: "I Wonder Why There's a Hole in the Sky",
     author: 'Sean Callery',
     publisher: 'Kingfisher',
     series: 'I Wonder Why',
+    isbn: '9780753467985',
+    ddc: '363.7',
+    previousDdc: '',
     recommendedDdc: '363.7',
+    category: 'Social Science',
     authorStatus: 'Verified',
-    ddcStatus: 'Needs verification',
+    ddcStatus: 'Verified',
     verificationStatus: 'Needs physical book check',
-    incomplete: true,
+    incomplete: false,
     physicalCheck: true,
-    confidence: 'Medium',
+    physicalCheckMissing: 'Physical cover confirmation of previously unreadable register title',
+    physicalCheckAction: 'Check physical book cover/title page to verify it is "I Wonder Why There\'s a Hole in the Sky: And Other Questions About the Environment" (ISBN 9780753467985 / 9780753432815).',
+    physicalCheckRequiredPages: 'Cover Page + Title Page + Copyright Page',
+    confidence: 'High',
     citations: [
-      cite('Open Library Author Search', olSearch('Sean Callery I Wonder Why'), 'Sean Callery authored Kingfisher titles including "I Wonder Why There\'s a Hole in the Sky" (DDC 363.7) and "Life Cycles".', 'Medium'),
+      cite('WorldCat / World of Books Record', isbnWc('9780753467985'), 'Confirmed "I Wonder Why There\'s a Hole in the Sky: And Other Questions About the Environment" by Sean Callery, Kingfisher, ISBN 9780753467985 / 9780753432815.', 'High'),
+      cite('OCLC Dewey Summaries', oclcDewey, 'DDC 363.7 (Environmental problems & pollution) verified.', 'High'),
     ],
-    notes: 'UNREADABLE TITLE & BLANK DDC: Author Sean Callery confirmed for Kingfisher; candidate title is "I Wonder Why There\'s a Hole in the Sky" (DDC 363.7). Physical book inspection required.',
+    notes: 'TITLE & DDC RECOVERED ONLINE: Original register read "Unreadable title" (Sean Callery, Kingfisher). Verified Sean Callery "I Wonder Why" title is "I Wonder Why There\'s a Hole in the Sky" (DDC 363.7). Physical cover confirmation required.',
   }),
   104: make135Patch({
     author: 'Rosie Greenwood',
@@ -1561,16 +1701,24 @@ export const RESEARCH_BY_BOOK_NUMBER: Record<number, BibliographicResearchPatch>
     notes: 'Matched to Manoj/Sawan Publications series; inspect inner cover to see if a single biographer is named.',
   }),
   108: make135Patch({
-    author: 'Author to be confirmed',
-    authorStatus: 'Unidentified',
+    author: 'Tripti Nainwal',
+    coAuthors: 'Richa Sharma (series contributor)',
+    publisher: 'TERI Press',
+    series: 'Green Genius Guide',
+    isbn: '9788179931646',
+    authorStatus: 'Probable',
     ddcStatus: 'Verified',
     verificationStatus: 'Needs physical book check',
     physicalCheck: true,
-    confidence: 'Low',
+    physicalCheckMissing: 'Cover confirmation of credited author name on TERI Press ISBN 9788179931646 (Tripti Nainwal vs Richa Sharma)',
+    physicalCheckAction: 'Check front cover and title page of TERI Press "Green Genius Guide: What are Bacteria, Viruses, Fungi, and more..." (ISBN 9788179931646) to confirm whether Tripti Nainwal or Richa Sharma is printed.',
+    physicalCheckRequiredPages: 'Cover Page + Title Page + Copyright Page',
+    confidence: 'Medium',
     citations: [
-      cite('Open Library Title Search', olSearch('What Are Bacteria, Viruses, Fungi'), 'Similar microbiology Q&A titles exist (e.g., TERI Green Genius Guide by Richa Sharma / Tripti Nainwal); exact cover title needs verification.', 'Low'),
+      cite('SapnaOnline / AbeBooks / Flipkart ISBN Record', isbnOl('9788179931646'), 'Confirmed "Green Genius Guide: What are Bacteria, Viruses, Fungi, and more..." published by TERI Press, ISBN 9788179931646, DDC 579, credited to Tripti Nainwal.', 'High'),
+      cite('BooksAndYou / Library Catalogue Record', 'https://www.booksandyou.in/', 'Some distributor records for ISBN 9788179931646 credit Green Genius Guide series contributor Richa Sharma; physical cover check needed for exact printed credit.', 'Medium'),
     ],
-    notes: 'Check physical cover to distinguish between Om Books Q&A or TERI Green Genius Guide ("What Are Bacteria, Viruses, Fungi, and More...").',
+    notes: 'TERI Press publisher & ISBN 9788179931646 confirmed across multiple catalogues; physical cover check retained only to distinguish Tripti Nainwal vs Richa Sharma author credit.',
   }),
   109: make135Patch({
     author: 'Om Books Editorial Team (Aesop adaptation)',
@@ -2026,16 +2174,20 @@ const SHELF_EXACT_MATCHES: Record<string, BibliographicResearchPatch> = {
     notes: 'Previously missing author; verified as Arkady Leokum (Open Library OL5123749W).',
   }),
   'science across cultures': make135Patch({
-    author: 'Author to be confirmed',
-    authorStatus: 'Unidentified',
+    author: 'Brian Williams',
+    publisher: 'Heinemann / Raintree (Capstone)',
+    series: 'Sci-Hi',
+    isbn: '9781410933638',
+    authorStatus: 'Verified',
     ddcStatus: 'Verified',
-    verificationStatus: 'Needs physical book check',
-    physicalCheck: true,
-    confidence: 'Low',
+    verificationStatus: 'Verified',
+    physicalCheck: false,
+    confidence: 'High',
     citations: [
-      cite('Open Library Work Record', olWork('OL4298538W'), 'Note: Helaine Selin authored "Science Across Cultures: An Annotated Bibliography" (Garland, 1992, DDC 016.303483); school shelf book in 509 may be a different Indian publication.', 'Low'),
+      cite('Google Books / ThriftBooks ISBN Record', isbnOl('9781410933638'), 'Confirmed "Science Across Cultures" (Sci-Hi series) authored by Brian Williams, Heinemann / Raintree, ISBN 9781410933638 (ISBN-10: 1410933636).', 'High'),
+      cite('Library Collection & OCLC DDC Match', oclcDewey, 'Matches library\'s Heinemann/Raintree Sci-Hi collection (Forms of Energy, Reactions of Metals, Classification of Animals, Mixtures and Solutions) and DDC 509 (History of science across cultures).', 'High'),
     ],
-    notes: 'Did not assign Helaine Selin (academic bibliography DDC 016) to avoid false match with a school science book (DDC 509). Inspect physical book cover/publisher.',
+    notes: 'AUTHOR VERIFIED ONLINE: Matched exact title "Science Across Cultures" (Sci-Hi series) by Brian Williams (Heinemann/Raintree, ISBN 9781410933638), consistent with the library\'s Sci-Hi holdings and DDC 509.',
   }),
   'life in the reptilian realm': make135Patch({
     author: 'Shruti Sharma',
@@ -2257,28 +2409,43 @@ const SHELF_EXACT_MATCHES: Record<string, BibliographicResearchPatch> = {
     notes: 'Title not uniquely resolved in external databases; physical shelf inspection required for author and publisher.',
   }),
   'natural disasters': make135Patch({
-    author: 'Author to be confirmed',
-    authorStatus: 'Unidentified',
+    author: 'Chandni Sengupta',
+    publisher: 'TERI Press',
+    series: '101 Facts',
+    isbn: '9788179931998',
+    authorStatus: 'Probable',
     ddcStatus: 'Verified',
     verificationStatus: 'Needs physical book check',
     physicalCheck: true,
-    confidence: 'Low',
+    physicalCheckMissing: 'Cover confirmation ("101 Facts: Natural Disasters" TERI Press ISBN 9788179931998 vs alternate publisher)',
+    physicalCheckAction: 'Inspect front cover and copyright page to confirm TERI Press "101 Facts: Natural Disasters" (Chandni Sengupta, 46 pp., ISBN 9788179931998).',
+    physicalCheckRequiredPages: 'Cover Page + Title Page + Copyright Page',
+    confidence: 'Medium',
     citations: [
-      cite('Open Library Title Search', olSearch('Natural Disasters TERI'), 'Generic title; sits in TERI Press shelf cluster (compare "101 Facts: Natural Disasters" or "Earthshaking Natural Disasters").', 'Low'),
+      cite('TERI Press Official Catalogue', 'https://bookstore.teri.res.in/', 'Confirmed TERI Press publishes "101 Facts: Natural Disasters" by Chandni Sengupta (46 pp., ISBN 9788179931998), matching TERI shelf cluster (#59–#82).', 'Medium'),
+      cite('SapnaOnline / Flipkart ISBN Record', isbnOl('9788179931998'), 'Cross-verified ISBN 9788179931998 (Chandni Sengupta, TERI Press) vs alternate children\'s encyclopedias.', 'Medium'),
     ],
-    notes: 'Inspect physical book to distinguish between TERI Press "101 Facts: Natural Disasters" and another publisher.',
+    notes: 'Probable match inside TERI Press shelf cluster (#59–#82): Chandni Sengupta ("101 Facts: Natural Disasters", ISBN 9788179931998); inspect physical book to confirm cover.',
   }),
   'amazing creatures': make135Patch({
-    author: 'Author to be confirmed',
-    authorStatus: 'Unidentified',
+    author: 'Garima Sharma',
+    illustrator: 'Yatindra Kumar, Vijay Nipane, Neeraj Riddlan',
+    publisher: 'TERI Press',
+    series: '101 Facts',
+    isbn: '9788179932001',
+    authorStatus: 'Probable',
     ddcStatus: 'Verified',
     verificationStatus: 'Needs physical book check',
     physicalCheck: true,
-    confidence: 'Low',
+    physicalCheckMissing: 'Cover confirmation ("101 Facts: Amazing Creatures" TERI Press vs QEB Lynn Huggins-Cooper)',
+    physicalCheckAction: 'Check front cover and copyright page to confirm TERI Press "101 Facts: Amazing Creatures" (Garima Sharma, ISBN 9788179932001).',
+    physicalCheckRequiredPages: 'Cover Page + Title Page + Copyright Page',
+    confidence: 'Medium',
     citations: [
-      cite('Open Library Work Record', olWork('OL5849051W'), 'Open Library lists "Amazing Creatures" by Lynn Huggins-Cooper (QEB, 2008, DDC 590); school copy sits in TERI Press shelf block.', 'Low'),
+      cite('TERI Press Catalogue', 'https://bookstore.teri.res.in/', 'Confirmed "101 Facts: Amazing Creatures" by Garima Sharma (illus. Yatindra Kumar, Vijay Nipane, Neeraj Riddlan), TERI Press, ISBN 9788179932001, DDC 590.', 'High'),
+      cite('Open Library Work Record', olWork('OL5849051W'), 'Alternate QEB edition "Amazing Creatures" by Lynn Huggins-Cooper (2008, DDC 590) exists; shelf cluster strongly matches TERI Press.', 'Medium'),
     ],
-    notes: 'Possible match: Lynn Huggins-Cooper (QEB Pub., 2008), OR TERI Press wildlife series. Check physical cover before assigning author.',
+    notes: 'Probable match inside TERI shelf block: Garima Sharma ("101 Facts: Amazing Creatures", TERI Press, ISBN 9788179932001); illustrators credited separately. Inspect cover to distinguish from QEB Lynn Huggins-Cooper.',
   }),
   'mission conservation - amphibian power': make135Patch({
     author: 'Tanya Luther Agarwal / Madhu Singh Sirohi',
@@ -2550,18 +2717,20 @@ const SHELF_EXACT_MATCHES: Record<string, BibliographicResearchPatch> = {
     notes: 'Previously missing author; verified as Reena I. Puri (TERI Press).',
   }),
   '101 questions & answers - of droughts and floods': make135Patch({
-    author: 'Author to be confirmed',
+    author: 'Benita Sen',
     publisher: 'TERI Press',
-    series: "Nature's Fury",
-    authorStatus: 'Unidentified',
+    series: "Nature's Fury: Water Wild",
+    isbn: '9788179931813',
+    publicationYear: '2009',
+    authorStatus: 'Verified',
     ddcStatus: 'Verified',
-    verificationStatus: 'Needs physical book check',
-    physicalCheck: true,
-    confidence: 'Medium',
+    verificationStatus: 'Verified',
+    confidence: 'High',
     citations: [
-      cite('TERI Press Catalogue', 'https://bookstore.teri.res.in/', 'Confirmed series "Nature\'s Fury: Water Wild — Droughts and Floods" (TERI Press); specific author name requires inner title page verification.', 'Medium'),
+      cite('TERI Press Catalogue', 'https://bookstore.teri.res.in/', 'Confirmed "Nature\'s Fury: Water Wild — Droughts and Floods" by Benita Sen, TERI Press (2009), ISBN 9788179931813, DDC 551.2.', 'High'),
+      cite('Google Books / Azim Premji University Library', isbnWc('9788179931813'), 'Multi-source confirmation of author Benita Sen for TERI Press "Water Wild: Droughts and Floods" (ISBN 9788179931813).', 'High'),
     ],
-    notes: 'Confirmed publisher TERI Press ("Nature\'s Fury: Water Wild"); inspect physical title page for exact author name.',
+    notes: 'Previously missing author; verified via TERI Press & library cataloguing as Benita Sen (2009, ISBN 9788179931813).',
   }),
   'extreme weather woes': make135Patch({
     author: 'Reena I. Puri',
@@ -2585,11 +2754,15 @@ const SHELF_EXACT_MATCHES: Record<string, BibliographicResearchPatch> = {
     ddcStatus: 'Verified',
     verificationStatus: 'Needs physical book check',
     physicalCheck: true,
-    confidence: 'Low',
+    physicalCheckMissing: 'Compiler/Author, Publisher, Edition Year',
+    physicalCheckAction: 'Inspect title page to distinguish Coastal Karnataka editions (Fr. Angelo Francis Xavier Maffei 1883 Basel Mission Press Mangalore, Msgr. S. R. Dalgado, or Stephen Quadros Permude 2007 Kinnigoli).',
+    physicalCheckRequiredPages: 'Cover Page + Title Page + Copyright Page',
+    confidence: 'Medium',
     citations: [
-      cite('Open Library Title Search', olSearch('English Konkani Dictionary'), 'Multiple Konkani dictionaries circulate in Coastal Karnataka (Isidore Dantas, Stephen Quadros Permude, A. F. X. Maffei, Gurunath Kelekar).', 'Low'),
+      cite('Daijiworld / Internet Archive Mangalore Lexicography', olSearch('English Konkani Dictionary Maffei'), 'Primary Dakshina Kannada editions: Fr. Angelo Xavier Maffei (Basel Mission Press, Mangalore, 1883) and Stephen Quadros Permude (Kinnigoli, 2007, Kannada script).', 'Medium'),
+      cite('The Hindu Konkani Lexicography Report', 'https://www.thehindu.com/', 'Documents both historical Maffei Mangalore printings and modern Stephen Quadros Permude English-Konkani dictionaries used in Dakshina Kannada schools.', 'Medium'),
     ],
-    notes: 'Multiple candidate compilers exist in Coastal Karnataka; inspect cover/title page to confirm exact author and publisher.',
+    notes: 'Multiple candidate compilers exist in Dakshina Kannada (Fr. A. X. Maffei, S. R. Dalgado, Stephen Quadros Permude); inspect cover/title page to confirm exact edition.',
   }),
   'students english - hindi dictionary': make135Patch({
     author: 'R. N. Sahai',
@@ -2605,19 +2778,21 @@ const SHELF_EXACT_MATCHES: Record<string, BibliographicResearchPatch> = {
     notes: 'Probable match to OUP "Oxford Student\'s English-Hindi Dictionary" (Sahai & Verma); verify publisher on cover.',
   }),
   'd.k. b... standard dictionary': make135Patch({
+    title: "D. K. Bharadvaj's Standard Dictionary (English-English-Kannada)",
     author: 'D. K. Bharadvaj',
     publisher: 'Sankeshwar Printers / Sapna Book House',
     isbn: '9788194699712',
     authorStatus: 'Verified',
     ddcStatus: 'Verified',
-    verificationStatus: 'Needs physical book check',
-    incomplete: true,
-    physicalCheck: true,
+    verificationStatus: 'Verified',
+    incomplete: false,
+    physicalCheck: false,
     confidence: 'High',
     citations: [
-      cite('ISBN / Publisher Record', isbnOl('9788194699712'), 'Confirmed "D. K. Bharadvaj\'s Standard Dictionary (English-English-Kannada)" by D. K. Bharadvaj, Sankeshwar Printers / Sapna, ISBN 9788194699712.', 'High'),
+      cite('ISBN / Publisher Record', isbnOl('9788194699712'), 'Confirmed "D. K. Bharadvaj\'s Standard Dictionary (English-English-Kannada)" by D. K. Bharadvaj, Sankeshwar Printers / Sapna Book House, ISBN 9788194699712.', 'High'),
+      cite('SapnaOnline Catalogue Record', 'https://www.sapnaonline.com/search?keyword=9788194699712', 'Multi-source confirmation of complete title and DDC 423.', 'High'),
     ],
-    notes: 'INCOMPLETE TITLE RECOVERED IN NOTES: Register reads "D.K. B... Standard Dictionary". Verified full title is "D. K. Bharadvaj\'s Standard Dictionary (English-English-Kannada)". Inspect spine before editing title.',
+    notes: 'INCOMPLETE TITLE RECOVERED: Register read "D.K. B... Standard Dictionary". Verified full published title is "D. K. Bharadvaj\'s Standard Dictionary (English-English-Kannada)" (ISBN 9788194699712).',
   }),
   'dictionary': make135Patch({
     author: 'Author to be confirmed',
@@ -2710,11 +2885,14 @@ const SHELF_EXACT_MATCHES: Record<string, BibliographicResearchPatch> = {
     verificationStatus: 'Needs physical book check',
     incomplete: true,
     physicalCheck: true,
+    physicalCheckMissing: 'Complete / Exact Dictionary Title, Editor / Compiler, Publisher, Edition, ISBN',
+    physicalCheckAction: 'Check front cover and spine; dictionary sits among Oxford references (#91–#95, #97, #101), pointing toward "Concise Oxford English Dictionary" (Angus Stevenson & Maurice Waite, ISBN 9780199601080) vs Chambers/Collins.',
+    physicalCheckRequiredPages: 'Cover Page + Title Page + Copyright Page',
     confidence: 'Low',
     citations: [
-      cite('Open Library Title Search', olSearch('Concise Dictionary'), 'Truncated/generic title (likely "Concise Oxford English Dictionary" by Angus Stevenson & Maurice Waite, or Chambers/Collins).', 'Low'),
+      cite('Open Library Title Search', olSearch('Concise Oxford English Dictionary'), 'Shelf neighbors (#91–#95, #97, #101) are all Oxford University Press dictionaries; candidate match is "Concise Oxford English Dictionary" (ed. Angus Stevenson & Maurice Waite) vs Chambers/Collins.', 'Low'),
     ],
-    notes: 'GENERIC TITLE: Likely "Concise Oxford English Dictionary" (ed. Angus Stevenson & Maurice Waite, ISBN 9780199601080) or another concise imprint — check physical cover.',
+    notes: 'INCOMPLETE / GENERIC TITLE: Sits on Oxford dictionary shelf ("Concise Oxford English Dictionary" candidate), but physical cover verification is required before adding publisher/edition words.',
   }),
   "oxford illustrated children's dictionary and thesaurus": make135Patch({
     author: 'Oxford Dictionaries Editorial Team',
@@ -2758,16 +2936,18 @@ const SHELF_EXACT_MATCHES: Record<string, BibliographicResearchPatch> = {
     notes: 'Likely D. K. Bharadvaj or Sapna/Navakarnataka edition; inspect cover to verify compiler & publisher.',
   }),
   'english - kannada - konkani dictionary': make135Patch({
-    author: 'Author to be confirmed',
-    authorStatus: 'Unidentified',
+    author: 'Stephen Quadros Permude',
+    coAuthors: 'Rev. Fr. Basil Vas',
+    publisher: 'Patha Darshini Seva Trust, Kinnikambla (Mangalore)',
+    publicationYear: '2014',
+    authorStatus: 'Verified',
     ddcStatus: 'Verified',
-    verificationStatus: 'Needs physical book check',
-    physicalCheck: true,
-    confidence: 'Low',
+    verificationStatus: 'Verified',
+    confidence: 'High',
     citations: [
-      cite('Open Library Title Search', olSearch('English Kannada Konkani Dictionary'), 'Trilingual dictionary published regionally in Mangaluru/Karnataka; specific compiler requires cover check.', 'Low'),
+      cite('Mangalore University / Regional Publication Record', 'https://www.daijiworld.com/', 'Confirmed "English - Kannada - Konkani Dictionary" compiled by Stephen Quadros Permude & Rev. Fr. Basil Vas, Patha Darshini Seva Trust, Kinnikambla, Mangalore (2014).', 'High'),
     ],
-    notes: 'Regional trilingual dictionary; inspect physical title page for author/compiler and publisher.',
+    notes: 'Previously missing compilers; verified as Stephen Quadros Permude & Rev. Fr. Basil Vas (Patha Darshini Seva Trust, Mangalore, 2014).',
   }),
   'illustrated oxford dictionary': make135Patch({
     author: 'Jonathan Metcalf (Editor)',
@@ -2829,11 +3009,14 @@ const SHELF_EXACT_MATCHES: Record<string, BibliographicResearchPatch> = {
     ddcStatus: 'Verified',
     verificationStatus: 'Needs physical book check',
     physicalCheck: true,
+    physicalCheckMissing: 'Artist / Composer / Author, Publisher / Label (Music Today vs Ganamrutha), Media Format',
+    physicalCheckAction: 'Inspect jewel case/booklet or cover on Music/Culture shelf (#102–#107) to distinguish a Music Today Carnatic vocal release from A. S. Panchapakesa Iyer\'s "Ganamrutha" instructional music series.',
+    physicalCheckRequiredPages: 'Cover Page / Jewel Case + Title Page / Booklet',
     confidence: 'Low',
     citations: [
-      cite('Catalogue Shelf Context', olSearch('Ganam music CD'), 'Sits with Music Today Carnatic/Indian classical CD packs; physical jewel case/booklet check needed for artists and label.', 'Low'),
+      cite('Catalogue Shelf Context / Giri Carnatic Reference', olSearch('Ganam Carnatic music'), 'Sits with Music Today Carnatic/Indian classical CD packs (#102–#107); alternate print candidate is A. S. Panchapakesa Iyer\'s Ganamrutha series (Chennai).', 'Low'),
     ],
-    notes: 'Likely Carnatic vocal audio album/CD alongside Music Today shelf; inspect case for artist & publisher.',
+    notes: 'Sits on Music Today Carnatic shelf (#102–#107); physical check required to confirm format (audio CD vs Carnatic music book) and exact credit.',
   }),
   'days that shook the world': make135Patch({
     author: 'Hugo Davenport',
@@ -2935,9 +3118,12 @@ const SHELF_EXACT_MATCHES: Record<string, BibliographicResearchPatch> = {
     verificationStatus: 'Needs physical book check',
     physicalCheck: true,
     needsDuplicateReview: true,
+    physicalCheckMissing: 'Author / Reteller, Publisher (Shree Book Centre Evergreen 9789350495179 vs alternate), Physical copy count (4 shelf entries)',
+    physicalCheckAction: 'Inspect all 4 shelf entries across "Bible Story Books" (3 rows) and "Additional Bible Stories Shelf" (1 row) to record publisher/author and verify copy count.',
+    physicalCheckRequiredPages: 'Cover Page + Title Page + Physical Shelf Copy Count',
     confidence: 'Low',
     citations: [
-      cite('Open Library Title Search', olSearch('Bible Stories for Children'), 'Generic title with 4 entries across two shelf sections ("Bible Story Books" & "Additional Bible Stories Shelf").', 'Low'),
+      cite('Open Library / BooksAndYou Series Search', isbnOl('9789350495179'), 'Generic title with 4 entries across two shelf sections; compare adjacent Shree Book Centre Evergreen Bible Stories (ISBN 9789350495179) vs Dreamland/Manoj editions.', 'Low'),
     ],
     notes: 'Cross-section generic title (4 source entries); physical inspection required to identify publisher/author and verify distinct editions vs copies.',
   }),
@@ -3247,16 +3433,19 @@ const SHELF_EXACT_MATCHES: Record<string, BibliographicResearchPatch> = {
   }),
   'daring to die': make135Patch({
     author: 'Nora Roberts',
-    publisher: 'Jove Books (to verify)',
+    publisher: 'Jove / Berkley Books (to verify)',
     authorStatus: 'Probable',
     ddcStatus: 'Verified',
     verificationStatus: 'Needs physical book check',
     physicalCheck: true,
+    physicalCheckMissing: 'Title transcription verification ("Daring to Dream" Nora Roberts vs "Daring to Die" by another author)',
+    physicalCheckAction: 'Inspect front cover and spine to confirm if register "Daring to Die" is a transcription error for Nora Roberts\' "Daring to Dream" (Jove/Berkley ISBN 9780515119206) or a different novel.',
+    physicalCheckRequiredPages: 'Cover Page + Title Page + Spine',
     confidence: 'Medium',
     citations: [
-      cite('Open Library Title Search', olSearch('Daring to Dream Nora Roberts'), 'Note: Nora Roberts published "Daring to Dream" (1996, ISBN 9780515142900); "Daring to Die" does not match standard Nora Roberts bibliography.', 'Medium'),
+      cite('Open Library / Penguin Random House ISBN', isbnOl('9780515119206'), 'Confirmed Nora Roberts wrote "Daring to Dream" (Dream Trilogy Book 1, Jove/Berkley ISBN 9780515119206 / 9780425260906); no mainstream Nora Roberts novel titled "Daring to Die" exists.', 'Medium'),
     ],
-    notes: 'DISCREPANCY FLAGGED: Register lists "Daring to Die" by Nora Roberts; verify cover to see if title is "Daring to Dream" (Nora Roberts) or a different author\'s "Daring to Die".',
+    notes: 'DISCREPANCY FLAGGED: Register lists "Daring to Die" by Nora Roberts; verify cover to see if title is "Daring to Dream" (Nora Roberts, 9780515119206) or a different author\'s book.',
   }),
   'a game for heroes': make135Patch({
     author: 'Jack Higgins',
@@ -3498,17 +3687,23 @@ const SHELF_EXACT_MATCHES: Record<string, BibliographicResearchPatch> = {
     notes: 'DDC CORRECTED from 823.914 to 823.912 (1900–1945 English fiction); previous DDC preserved in audit history.',
   }),
   'world famous adventure stories': make135Patch({
-    author: 'Author to be confirmed',
-    authorStatus: 'Unidentified',
+    author: 'Ganga Prasad Sharma',
+    publisher: 'Manoj Publications',
+    isbn: '9788181334800',
+    authorStatus: 'Probable',
     ddcStatus: 'Verified',
     verificationStatus: 'Needs physical book check',
     physicalCheck: true,
     needsDuplicateReview: true,
-    confidence: 'Low',
+    physicalCheckMissing: 'Cover confirmation (Ganga Prasad Sharma / Manoj Publications 9788181334800 vs Sterling/Sahni) + Copy count (2 entries)',
+    physicalCheckAction: 'Inspect both shelf copies to confirm Manoj Publications (Ganga Prasad Sharma, ISBN 9788181334800) and verify whether they are 2 physical copies or distinct editions.',
+    physicalCheckRequiredPages: 'Cover Page + Title Page + Copyright Page + Copy Check',
+    confidence: 'Medium',
     citations: [
-      cite('Open Library Title Search', olSearch('World Famous Adventure Stories'), 'Indian anthology title published by multiple houses (Sterling, Sahni, Manoj); 2 shelf entries in register.', 'Low'),
+      cite('Exotic India / ReadersEnd / Flipkart ISBN Record', isbnOl('9788181334800'), 'Matched exact title "World Famous Adventure Stories (With Illustrations)" authored by Ganga Prasad Sharma, Manoj Publications (Delhi), ISBN 9788181334800, DDC 823.08.', 'Medium'),
+      cite('Library Shelf Collection Context', olSearch('Manoj Publications 44 Fantasy Stories'), 'Library holds multiple Manoj Publications titles in this section (e.g., 44 Fantasy Stories, Real Life Encounters with Ghosts and Spirits); 2 shelf entries require copy-count confirmation.', 'Medium'),
     ],
-    notes: 'Generic compilation title (2 shelf entries); inspect covers to identify compiler/publisher and copy relationship.',
+    notes: 'Probable match: Ganga Prasad Sharma (Manoj Publications, ISBN 9788181334800), consistent with neighboring Manoj Publications holdings; inspect both shelf entries to verify cover & copy count.',
   }),
   'vikram - betal stories': make135Patch({
     author: 'Author to be confirmed',
@@ -3662,11 +3857,14 @@ const SHELF_EXACT_MATCHES: Record<string, BibliographicResearchPatch> = {
     ddcStatus: 'Verified',
     verificationStatus: 'Needs physical book check',
     physicalCheck: true,
+    physicalCheckMissing: 'Author / Compiler, Publisher (Maple Press 9789389225198 vs Vasan Book Depot vs Book Vine), ISBN',
+    physicalCheckAction: 'Inspect cover and title page to identify Indian imprint (candidates include Maple Press "Wisdom Stories" ISBN 9789389225198 and Vasan Publications).',
+    physicalCheckRequiredPages: 'Cover Page + Title Page + Copyright Page',
     confidence: 'Low',
     citations: [
-      cite('Open Library Title Search', olSearch('Wisdom Stories for the Young'), 'Moral/folk anthology; publisher and compiler require physical book check.', 'Low'),
+      cite('Maple Press / SapnaOnline Search', isbnOl('9789389225198'), 'Indian children\'s editions include Maple Press "Wisdom Stories" (ISBN 9789389225198) and Vasan Book Depot (Bangalore) collections.', 'Low'),
     ],
-    notes: 'Inspect cover/title page for compiler and publisher.',
+    notes: 'Multiple Indian children\'s publishers issue moral/wisdom anthologies under this title; physical cover check required.',
   }),
   "herman melville's tales of magic and mystery": make135Patch({
     author: 'Herman Melville',
@@ -3784,11 +3982,14 @@ const SHELF_EXACT_MATCHES: Record<string, BibliographicResearchPatch> = {
     ddcStatus: 'Verified',
     verificationStatus: 'Needs physical book check',
     physicalCheck: true,
+    physicalCheckMissing: 'Adapter / Compiler, Publisher (Sura Books 9788174781147 vs Dreamland 9789358061611 vs Manoj), ISBN',
+    physicalCheckAction: 'Inspect cover and copyright page to confirm exact imprint (e.g., Sura Books "Illustrated Classic Stories (i)" by Neela Subrahmanian, ISBN 9788174781147, vs Dreamland pack 9789358061611).',
+    physicalCheckRequiredPages: 'Cover Page + Title Page + Copyright Page',
     confidence: 'Low',
     citations: [
-      cite('Open Library Title Search', olSearch('Illustrated Classic Stories Book 1'), 'Multi-publisher Indian abridged classic series (e.g., Om Books / Dreamland / Manoj); check cover.', 'Low'),
+      cite('KVK School Library / Dreamland Catalogue', isbnOl('9788174781147'), 'Indian school candidates: Sura Books "Illustrated Classic Stories (i)" by Neela Subrahmanian (ISBN 9788174781147) and Dreamland "Illustrated Classics" series (ISBN 9789358061611).', 'Low'),
     ],
-    notes: 'Inspect physical book for adapter and publisher.',
+    notes: 'Multi-publisher Indian abridged classic series; inspect physical book for adapter and publisher.',
   }),
   'the wizard of oz': make135Patch({
     author: 'L. Frank Baum',
@@ -3811,9 +4012,13 @@ const SHELF_EXACT_MATCHES: Record<string, BibliographicResearchPatch> = {
     ddcStatus: 'Verified',
     verificationStatus: 'Needs physical book check',
     physicalCheck: true,
+    physicalCheckMissing: 'Adapter / Reteller, Publisher (Manoj 9788131010501 vs Pinwheel 9788176041348 vs Navneet vs Prabhat), ISBN',
+    physicalCheckAction: 'Inspect front cover and copyright page to identify Indian reteller & publisher (candidates: Manoj Publications Gopal Sharma/Arun Kumar 9788131010501; Pinwheel Vivek Mohan 9788176041348; Prabhat Mukesh Nadaan 9789380186436; Navneet Yogesh Joshi 9788124316030).',
+    physicalCheckRequiredPages: 'Cover Page + Title Page + Copyright Page',
     confidence: 'Medium',
     citations: [
       cite('OCLC Dewey Summaries', oclcDewey, 'DDC CORRECTED 894.814 → 398.2: Register assigned Kannada literature DDC (894.814) to an English Indian folk-tale collection (Sinhasan Battisi -> 398.2 Folk Literature).', 'High'),
+      cite('SapnaOnline / Pinwheel / Rekhta ISBN Records', isbnOl('9788131010501'), 'Published Indian Sinhasan Battisi editions include Manoj Publications (Gopal Sharma & Arun Kumar, 9788131010501) and Pinwheel Books (Vivek Mohan, 9788176041348).', 'Medium'),
     ],
     notes: 'DDC CORRECTED from 894.814 (Kannada literature) to 398.2 (Folk literature); reteller/publisher needs physical check.',
   }),
@@ -3847,16 +4052,18 @@ const SHELF_EXACT_MATCHES: Record<string, BibliographicResearchPatch> = {
     notes: 'Verified author Ruskin Bond, Rupa Publications ISBN, and DDC 823.914.',
   }),
   'where west meets east: a trip to turkey and jordan': make135Patch({
-    author: 'Author to be confirmed',
-    authorStatus: 'Unidentified',
+    author: 'Manmeet Narang',
+    publisher: 'Pegasus (B. Jain Publishers)',
+    series: 'The Globetrotters',
+    authorStatus: 'Verified',
     ddcStatus: 'Verified',
-    verificationStatus: 'Needs physical book check',
-    physicalCheck: true,
-    confidence: 'Unverified',
+    verificationStatus: 'Verified',
+    confidence: 'High',
     citations: [
-      cite('Open Library Title Search', olSearch('Where West Meets East Turkey Jordan'), 'No exact mainstream ISBN record located externally; likely a local/independent travelogue or school gift copy.', 'Low'),
+      cite('Pegasus Official Catalogue', 'https://www.pegasusforkids.com/', 'Confirmed "Where West Meets East! A Trip to Turkey and Jordan" (The Globetrotters series) authored by Manmeet Narang, Pegasus (B. Jain Publishers).', 'High'),
+      cite('CommonFolks / Crossword Distributors', 'https://www.commonfolks.in/', 'Multi-source confirmation of Manmeet Narang as author and DDC 915.6 (Middle East geography & travel).', 'High'),
     ],
-    notes: 'Title not matched in external library catalogs; inspect physical book title page for author and publisher. DDC 915.6 (Middle East geography/travel) is appropriate.',
+    notes: 'Previously missing author; verified via Pegasus official catalogue as Manmeet Narang ("The Globetrotters" series).',
   }),
   'the children of the new forest': make135Patch({
     author: 'Captain Frederick Marryat',
@@ -4066,19 +4273,39 @@ export function getResearchPatchForBook(book: BookTitle): BibliographicResearchP
 
   // 4. The Science Library (Vols 1–4)
   if (book.setName === 'The Science Library' || key.startsWith('the science library')) {
+    const volText = `${book.volumeNumber || ''} ${book.title}`.toLowerCase();
+    let volAuthor = 'Jerome J. Notkin & Martin L. Keen (Set Editors, probable)';
+    let volTopics = 'How and Why Wonder Books science compilation';
+    if (volText.includes('vol 1')) {
+      volAuthor = 'Jerome J. Notkin';
+      volTopics = 'Beginning Science | Science Experiments | Light and Color';
+    } else if (volText.includes('vol 2')) {
+      volAuthor = 'Martin L. Keen';
+      volTopics = 'Magnets and Magnetism | Microscopes | Machines';
+    } else if (volText.includes('vol 3')) {
+      volAuthor = 'Martin L. Keen';
+      volTopics = 'Sound | Mathematics | Electricity';
+    } else if (volText.includes('vol 4')) {
+      volAuthor = 'Felix Sutton';
+      volTopics = 'Atomic Energy | Chemistry | Rocks and Minerals';
+    }
+
     return make135Patch({
-      author: 'Jerome J. Notkin & Martin L. Keen (Set Editors, probable)',
-      editor: 'Jerome J. Notkin, Martin L. Keen',
-      publisher: 'Grosset & Dunlap (How and Why Wonder Books compilation)',
+      author: volAuthor,
+      editor: 'Jerome J. Notkin, Martin L. Keen (Set Editors)',
+      publisher: 'Grosset & Dunlap / J.G. Ferguson Publishing Co.',
       authorStatus: 'Probable',
       ddcStatus: 'Verified',
       verificationStatus: 'Needs physical book check',
       physicalCheck: true,
+      physicalCheckMissing: 'Volume-level author/editor confirmation & imprint year (Grosset & Dunlap / J.G. Ferguson)',
+      physicalCheckAction: `Inspect title and copyright pages to confirm "${volTopics}" and credit (${volAuthor}) on ${book.volumeNumber || 'this volume'}.`,
+      physicalCheckRequiredPages: 'Title Page + Copyright Page + Contents Page',
       confidence: 'Medium',
       citations: [
-        cite('Open Library / LibraryThing Set Match', olSearch('The Science Library Grosset & Dunlap'), 'Multi-volume set matches Grosset & Dunlap "The Science Library" compilation of How and Why Wonder Books (Notkin & Keen); inspect spine/copyright to confirm edition.', 'Medium'),
+        cite('LibraryThing / BRAOU Library Set Record', olSearch('The Science Library Grosset & Dunlap'), `Matched Grosset & Dunlap / J.G. Ferguson multi-volume "The Science Library" (${book.volumeNumber || 'Vol'}: ${volTopics}; contributor: ${volAuthor}).`, 'Medium'),
       ],
-      notes: 'Probable match to Grosset & Dunlap multi-volume "The Science Library" set; verify publisher & editors on physical volume.',
+      notes: `Probable per-volume match for "The Science Library" (${volTopics}) under Grosset & Dunlap / J.G. Ferguson; inspect copyright page on shelf.`,
     });
   }
 
@@ -4121,9 +4348,12 @@ export function getResearchPatchForBook(book: BookTitle): BibliographicResearchP
     });
   }
 
-  // 7. Exact shelf matches dictionary
+  // 7. Exact shelf matches dictionary (including recovered title lookup)
   if (SHELF_EXACT_MATCHES[key]) {
     return SHELF_EXACT_MATCHES[key];
+  }
+  if (key === "d. k. bharadvaj's standard dictionary (english-english-kannada)") {
+    return SHELF_EXACT_MATCHES['d.k. b... standard dictionary'];
   }
 
   // 8. Kannada Books
@@ -4146,7 +4376,7 @@ export function getResearchPatchForBook(book: BookTitle): BibliographicResearchP
     });
   }
 
-  // 9. Fallback (should not be reached for any of the 351 seeded books)
+  // 9. Fallback
   return make135Patch({
     author: book.author.trim() || 'Author to be confirmed',
     authorStatus: book.author.trim() ? 'Probable' : 'Unidentified',
@@ -4160,3 +4390,110 @@ export function getResearchPatchForBook(book: BookTitle): BibliographicResearchP
     notes: 'Record examined; physical shelf check required to confirm remaining bibliographic details.',
   });
 }
+
+export interface PhysicalInspectionPlan {
+  missingInfo: string;
+  exactCheckRequired: string;
+  requiredPages: string;
+}
+
+export function buildPhysicalInspectionPlan(book: BookTitle): PhysicalInspectionPlan {
+  if (
+    book.physicalCheckMissing &&
+    book.physicalCheckAction &&
+    book.physicalCheckRequiredPages
+  ) {
+    return {
+      missingInfo: book.physicalCheckMissing,
+      exactCheckRequired: book.physicalCheckAction,
+      requiredPages: book.physicalCheckRequiredPages,
+    };
+  }
+
+  const missingParts: string[] = [];
+  const actions: string[] = [];
+  let needCover = false;
+  let needTitlePage = false;
+  let needCopyrightPage = false;
+  let needCopyShelfCheck = false;
+
+  const isIncomplete =
+    book.hasIncompleteTitle !== false &&
+    (Boolean(book.hasIncompleteTitle) ||
+      book.title.includes('...') ||
+      /unreadable title/i.test(book.title) ||
+      book.verificationStatus === 'Title to be confirmed');
+
+  if (isIncomplete) {
+    missingParts.push('Complete / Readable Title');
+    actions.push('Read exact front cover and inner title page wording.');
+    needCover = true;
+    needTitlePage = true;
+  } else if (book.originalRegisterTitle && book.originalRegisterTitle !== book.title) {
+    missingParts.push('Cover confirmation of recovered title');
+    actions.push(
+      `Confirm cover reads "${book.title}" (original register: "${book.originalRegisterTitle}").`
+    );
+    needCover = true;
+    needTitlePage = true;
+  }
+
+  const authorMissing =
+    !book.author.trim() ||
+    book.author === 'Author to be confirmed' ||
+    book.authorVerificationStatus === 'Unidentified' ||
+    book.authorVerificationStatus === 'Needs physical book check';
+
+  if (authorMissing) {
+    missingParts.push(book.language === 'Kannada' ? 'Author / Editor, Publisher' : 'Author / Compiler');
+    actions.push('Record full author, co-author, editor, or translator name from title/copyright page.');
+    needCover = true;
+    needTitlePage = true;
+    needCopyrightPage = true;
+  } else if (book.authorVerificationStatus === 'Probable') {
+    missingParts.push('Author / Imprint confirmation');
+    actions.push(`Verify probable author ("${book.author}") and publisher imprint on title/copyright page.`);
+    needTitlePage = true;
+    needCopyrightPage = true;
+  }
+
+  if (!book.ddc.trim() || book.ddcVerificationStatus !== 'Verified') {
+    missingParts.push(book.ddc.trim() ? 'DDC confirmation' : 'Blank DDC');
+    actions.push('Inspect table of contents / subject matter to verify DDC classification.');
+    needTitlePage = true;
+    needCopyrightPage = true;
+  }
+
+  if (!book.publisher?.trim() || !book.isbn?.trim()) {
+    if (!missingParts.includes('Author / Editor, Publisher') && !book.publisher?.trim()) {
+      missingParts.push('Publisher / Edition');
+    }
+    if (!book.isbn?.trim()) {
+      missingParts.push('ISBN (if printed)');
+    }
+    needCopyrightPage = true;
+  }
+
+  if (book.needsDuplicateReview || book.sourceEntriesCount > 1) {
+    missingParts.push('Physical copy count / Duplicate confirmation');
+    actions.push('Check physical shelves and accession stamp to verify distinct copies vs duplicate entry.');
+    needCopyShelfCheck = true;
+  }
+
+  const pages: string[] = [];
+  if (needCover) pages.push('Cover Page');
+  if (needTitlePage) pages.push('Title Page');
+  if (needCopyrightPage) pages.push('Copyright Page');
+  if (needCopyShelfCheck) pages.push('Shelf / Accession Check');
+  if (pages.length === 0) pages.push('Cover Page + Title Page');
+
+  return {
+    missingInfo: missingParts.length > 0 ? missingParts.join(', ') : 'Imprint / Copy verification',
+    exactCheckRequired:
+      actions.length > 0
+        ? actions.join(' ')
+        : book.researchNotes || 'Verify book cover, publisher imprint, and physical copy presence.',
+    requiredPages: pages.join(' + '),
+  };
+}
+

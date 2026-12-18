@@ -1,8 +1,18 @@
 import React, { useMemo, useState } from 'react';
 import { Download, FileDown, Printer } from 'lucide-react';
+import { buildPhysicalInspectionPlan } from '../constants/bibliographicResearch';
 import { useLibrary } from '../context/LibraryContext';
+import { isDuplicatePairPendingVerification } from '../services/duplicateAuditService';
 import { BOOK_CATEGORIES, EXCHANGE_STATUSES } from '../types/library';
-import { downloadTextFile, generateCatalogueCsv } from '../utils/csvExporter';
+import {
+  downloadTextFile,
+  formatBookAccessionNumbers,
+  generateCatalogueCsv,
+  generateDuplicateVerificationChecklistCsv,
+  generatePhysicalInspectionChecklistCsv,
+  isBookAwaitingPhysicalCheck,
+  isBookIncompleteTitle,
+} from '../utils/csvExporter';
 import { exportLibraryReportPdf } from '../utils/pdfExporter';
 
 export const ReportsPage: React.FC = () => {
@@ -105,30 +115,29 @@ export const ReportsPage: React.FC = () => {
         b.ddc.trim() !== ''
     ).length;
     const needingDdcVerification = totalUniqueTitles - verifiedDdc;
-    const incompleteTitles = state.books.filter(
-      (b) =>
-        Boolean(b.hasIncompleteTitle) ||
-        b.title.includes('...') ||
-        /unreadable title/i.test(b.title)
-    ).length;
+    const incompleteTitles = state.books.filter(isBookIncompleteTitle).length;
     const fullyVerified = state.books.filter(
       (b) =>
         b.verificationStatus === 'Verified' &&
         b.authorVerificationStatus === 'Verified' &&
         b.ddcVerificationStatus === 'Verified' &&
-        !b.hasIncompleteTitle &&
-        !b.requiresPhysicalInspection
+        !isBookIncompleteTitle(b) &&
+        !isBookAwaitingPhysicalCheck(b)
     ).length;
-    const awaitingPhysicalCheck = state.books.filter(
-      (b) =>
-        Boolean(b.requiresPhysicalInspection) ||
-        b.verificationStatus === 'Needs physical book check' ||
-        Boolean(b.hasIncompleteTitle)
-    ).length;
+    const awaitingPhysicalCheck = state.books.filter(isBookAwaitingPhysicalCheck).length;
     const kannadaTitles = state.books.filter((b) => b.language === 'Kannada').length;
     const setCount = new Set(
       state.books.map((b) => b.setName).filter((s): s is string => Boolean(s))
     ).size;
+
+    const pendingDuplicatePairs = (state.duplicateReviewPairs || []).filter(
+      isDuplicatePairPendingVerification
+    ).length;
+    const removedDuplicateRows = (state.duplicateAuditLogs || []).filter(
+      (l) =>
+        l.action === 'Consolidated Physical Copy' ||
+        l.action === 'Removed Redundant Duplicate'
+    ).length;
 
     return {
       totalSuppliedRows,
@@ -146,8 +155,41 @@ export const ReportsPage: React.FC = () => {
       awaitingPhysicalCheck,
       kannadaTitles,
       setCount,
+      pendingDuplicatePairs,
+      removedDuplicateRows,
     };
-  }, [state.books, inventoryReport.total]);
+  }, [state.books, state.duplicateReviewPairs, state.duplicateAuditLogs, inventoryReport.total]);
+
+  const physicalInspectionRows = useMemo(() => {
+    return state.books
+      .filter(isBookAwaitingPhysicalCheck)
+      .sort((a, b) => {
+        if (a.bookNumber !== undefined && b.bookNumber !== undefined) {
+          return a.bookNumber - b.bookNumber;
+        }
+        if (a.bookNumber !== undefined) return -1;
+        if (b.bookNumber !== undefined) return 1;
+        return a.id - b.id;
+      })
+      .map((book) => ({
+        book,
+        plan: buildPhysicalInspectionPlan(book),
+      }));
+  }, [state.books]);
+
+  const duplicateInspectionPairs = useMemo(() => {
+    return (state.duplicateReviewPairs || [])
+      .filter(isDuplicatePairPendingVerification)
+      .map((pair) => ({
+        pair,
+        bookA: state.books.find((b) => b.id === pair.primaryBookId),
+        bookB: state.books.find((b) => b.id === pair.candidateBookId),
+      }))
+      .filter(
+        (item): item is { pair: typeof item.pair; bookA: NonNullable<typeof item.bookA>; bookB: NonNullable<typeof item.bookB> } =>
+          Boolean(item.bookA && item.bookB)
+      );
+  }, [state.duplicateReviewPairs, state.books]);
 
   const handleExport = () => {
     if (state.books.length === 0) {
@@ -157,6 +199,33 @@ export const ReportsPage: React.FC = () => {
     const csv = generateCatalogueCsv(state.books, state.copies);
     downloadTextFile('st_dominics_library_report_catalogue.csv', csv);
     notify('success', 'Downloaded catalogue CSV.');
+  };
+
+  const handleExportChecklistCsv = () => {
+    if (physicalInspectionRows.length === 0) {
+      notify('info', 'No books currently require physical inspection.');
+      return;
+    }
+    const csv = generatePhysicalInspectionChecklistCsv(state.books, state.copies);
+    downloadTextFile('st_dominics_physical_inspection_checklist.csv', csv);
+    notify('success', `Downloaded Physical Inspection Checklist (${physicalInspectionRows.length} items).`);
+  };
+
+  const handleExportDuplicateChecklistCsv = () => {
+    if (duplicateInspectionPairs.length === 0) {
+      notify('info', 'No duplicate pairs are awaiting physical verification.');
+      return;
+    }
+    const csv = generateDuplicateVerificationChecklistCsv(
+      state.books,
+      state.copies,
+      state.duplicateReviewPairs || []
+    );
+    downloadTextFile('st_dominics_duplicate_verification_checklist.csv', csv);
+    notify(
+      'success',
+      `Downloaded Duplicate Verification Checklist (${duplicateInspectionPairs.length} pairs).`
+    );
   };
 
   const handleExportPdf = async () => {
@@ -269,7 +338,7 @@ export const ReportsPage: React.FC = () => {
             </h3>
             <p className="text-xs text-slate-500">
               Audit of supplied shelf records across {auditReport.setCount} multi-volume sets and{' '}
-              {auditReport.kannadaTitles} Kannada titles.
+              {auditReport.kannadaTitles} Kannada titles · {auditReport.pendingDuplicatePairs} pairs awaiting manual duplicate review.
             </p>
           </div>
         </div>
@@ -281,7 +350,7 @@ export const ReportsPage: React.FC = () => {
               {auditReport.totalUniqueTitles}
             </dd>
             <p className="mt-0.5 text-[11px] text-slate-500">
-              {auditReport.totalSuppliedRows} source rows · {auditReport.totalDuplicateEntries} duplicate/repeat entries
+              {auditReport.totalSuppliedRows} source rows · {auditReport.totalDuplicateEntries} copy/repeat entries consolidated ({auditReport.removedDuplicateRows} logged merges)
             </p>
           </div>
           <div className="rounded-lg border border-[#EFECE4] bg-[#FAF8F4] p-3.5">
@@ -627,6 +696,218 @@ export const ReportsPage: React.FC = () => {
                     </tr>
                   );
                 })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Row 4A: Duplicate Pairs — Awaiting Physical Verification Checklist */}
+      <section className="rounded-xl border border-[#EBD5A7] bg-white p-6 space-y-4 print:rounded-lg print:border-[#CBD5E1] print:p-4">
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <div>
+            <h3 className="font-serif text-lg font-bold text-[#0F2342] print:text-base">
+              Duplicate Pairs — Awaiting Physical Verification Checklist
+            </h3>
+            <p className="text-xs text-slate-600">
+              {duplicateInspectionPairs.length} flagged pair{duplicateInspectionPairs.length === 1 ? '' : 's'} kept completely intact until physical shelf inspection and librarian approval.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 print:hidden">
+            <button
+              type="button"
+              onClick={handleExportDuplicateChecklistCsv}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCD6C8] bg-white px-3 py-1.5 text-xs font-medium text-[#0F2342] hover:bg-[#FAF8F4] whitespace-nowrap"
+            >
+              <Download className="h-3.5 w-3.5 text-[#0D7377]" />
+              Export Duplicate Checklist CSV ({duplicateInspectionPairs.length})
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                navigateTo('catalogue', {
+                  search: '',
+                  verificationFilter: 'Potential Duplicate – Manual Review',
+                })
+              }
+              className="text-xs font-medium text-[#0D7377] hover:underline whitespace-nowrap"
+            >
+              Open Duplicate Review Desk →
+            </button>
+          </div>
+        </div>
+
+        {duplicateInspectionPairs.length === 0 ? (
+          <p className="text-xs text-slate-500">
+            No duplicate pairs are currently awaiting physical verification.
+          </p>
+        ) : (
+          <div className="overflow-x-auto print:overflow-visible">
+            <table className="w-full text-left text-xs print:text-[10px]">
+              <thead className="border-b border-[#E6E1D6] bg-[#FAF8F4] font-semibold text-slate-600">
+                <tr>
+                  <th className="px-3 py-2 whitespace-nowrap">Pair / Status</th>
+                  <th className="px-3 py-2">Record A (Book No. / Accession)</th>
+                  <th className="px-3 py-2">Record B (Book No. / Accession)</th>
+                  <th className="px-3 py-2">Physical Shelf Check Needed</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#EFECE4]">
+                {duplicateInspectionPairs.map(({ pair, bookA, bookB }, idx) => (
+                  <tr key={pair.id} className="align-top print:break-inside-avoid">
+                    <td className="px-3 py-2.5 whitespace-nowrap">
+                      <span className="font-mono font-semibold text-[#0F2342] block">
+                        Pair #{idx + 1} ({pair.id})
+                      </span>
+                      <span className="mt-1 inline-block rounded bg-[#FEF3C7] px-1.5 py-0.5 text-[10px] font-semibold text-[#92400E]">
+                        {pair.status === 'Pending' ? 'Awaiting Physical Verification' : pair.status}
+                      </span>
+                      <span className="mt-0.5 block text-[10px] text-slate-500">
+                        {pair.matchType}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <button
+                        type="button"
+                        onClick={() => navigateTo('book-details', { bookId: bookA.id })}
+                        className="text-left font-medium text-[#0F2342] hover:text-[#0D7377] hover:underline print:no-underline"
+                      >
+                        {bookA.title}
+                      </button>
+                      <span className="mt-0.5 block font-mono text-[11px] text-slate-600">
+                        {bookA.bookNumber !== undefined ? `Book No. ${bookA.bookNumber} · ` : ''}ID #{bookA.id} · Acc: {formatBookAccessionNumbers(bookA.id, state.copies)}
+                      </span>
+                      <span className="mt-0.5 block text-[11px] text-slate-500">
+                        {bookA.author || 'Author to be confirmed'} · ISBN: {bookA.isbn || 'Not recorded'} · {bookA.sourceSection || 'Main Register'}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <button
+                        type="button"
+                        onClick={() => navigateTo('book-details', { bookId: bookB.id })}
+                        className="text-left font-medium text-[#0F2342] hover:text-[#0D7377] hover:underline print:no-underline"
+                      >
+                        {bookB.title}
+                      </button>
+                      <span className="mt-0.5 block font-mono text-[11px] text-slate-600">
+                        {bookB.bookNumber !== undefined ? `Book No. ${bookB.bookNumber} · ` : ''}ID #{bookB.id} · Acc: {formatBookAccessionNumbers(bookB.id, state.copies)}
+                      </span>
+                      <span className="mt-0.5 block text-[11px] text-slate-500">
+                        {bookB.author || 'Author to be confirmed'} · ISBN: {bookB.isbn || 'Not recorded'} · {bookB.sourceSection || 'Main Register'}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2.5 text-slate-600 leading-relaxed">
+                      {pair.reason}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Row 4B: Printable Physical Book Inspection Checklist */}
+      <section className="rounded-xl border border-[#E6E1D6] bg-white p-6 space-y-4 print:rounded-lg print:border-[#CBD5E1] print:p-4">
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <div>
+            <h3 className="font-serif text-lg font-bold text-[#0F2342] print:text-base">
+              Physical Book Inspection Checklist
+            </h3>
+            <p className="text-xs text-slate-500">
+              {physicalInspectionRows.length} titles awaiting physical shelf inspection — inspect the Cover Page, Title Page, or Copyright Page (or shelf/accession check) for each item below.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 print:hidden">
+            <button
+              type="button"
+              onClick={handleExportChecklistCsv}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCD6C8] bg-white px-3 py-1.5 text-xs font-medium text-[#0F2342] hover:bg-[#FAF8F4] whitespace-nowrap"
+            >
+              <Download className="h-3.5 w-3.5 text-[#0D7377]" />
+              Export Checklist CSV ({physicalInspectionRows.length})
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                navigateTo('catalogue', {
+                  search: '',
+                  verificationFilter: 'Needs physical book check',
+                })
+              }
+              className="text-xs font-medium text-[#0D7377] hover:underline whitespace-nowrap"
+            >
+              Filter in Catalogue →
+            </button>
+          </div>
+        </div>
+
+        {physicalInspectionRows.length === 0 ? (
+          <p className="text-xs text-slate-500">
+            All catalogue entries have completed physical book inspection.
+          </p>
+        ) : (
+          <div className="overflow-x-auto print:overflow-visible">
+            <table className="w-full text-left text-xs print:text-[10px]">
+              <thead className="border-b border-[#E6E1D6] bg-[#FAF8F4] font-semibold text-slate-600">
+                <tr>
+                  <th className="px-3 py-2 whitespace-nowrap">Book No. / ID</th>
+                  <th className="px-3 py-2 whitespace-nowrap">Accession No.</th>
+                  <th className="px-3 py-2">Existing / Recovered Title</th>
+                  <th className="px-3 py-2">Current Author / DDC</th>
+                  <th className="px-3 py-2">Missing Info</th>
+                  <th className="px-3 py-2">What Needs Checking</th>
+                  <th className="px-3 py-2">Required Pages / Proof</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#EFECE4]">
+                {physicalInspectionRows.map(({ book, plan }) => (
+                  <tr key={book.id} className="align-top print:break-inside-avoid">
+                    <td className="px-3 py-2 font-mono font-semibold text-[#0F2342] whitespace-nowrap tabular-nums">
+                      {book.bookNumber !== undefined ? `No. ${book.bookNumber}` : `#${book.id}`}
+                      {book.bookNumber !== undefined && (
+                        <span className="block text-[10px] font-normal text-slate-400">
+                          ID #{book.id}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 font-mono text-[11px] text-slate-600 whitespace-nowrap tabular-nums">
+                      {formatBookAccessionNumbers(book.id, state.copies)}
+                    </td>
+                    <td className="px-3 py-2">
+                      <button
+                        type="button"
+                        onClick={() => navigateTo('book-details', { bookId: book.id })}
+                        className="text-left font-medium text-[#0F2342] hover:text-[#0D7377] hover:underline print:no-underline"
+                      >
+                        {book.title}
+                      </button>
+                      {book.originalRegisterTitle && book.originalRegisterTitle !== book.title && (
+                        <span className="mt-0.5 block text-[11px] text-slate-500">
+                          Register: &ldquo;{book.originalRegisterTitle}&rdquo;
+                        </span>
+                      )}
+                      {book.sourceSection && (
+                        <span className="mt-0.5 block text-[10px] text-slate-400">
+                          {book.sourceSection}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 text-slate-700">
+                      <span className="block">{book.author || 'Author to be confirmed'}</span>
+                      <span className="font-mono text-[11px] text-slate-500">
+                        DDC: {book.ddc || 'Blank'}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2 font-medium text-[#B45309]">{plan.missingInfo}</td>
+                    <td className="px-3 py-2 text-slate-600 leading-relaxed">
+                      {plan.exactCheckRequired}
+                    </td>
+                    <td className="px-3 py-2 font-medium text-[#0F2342] whitespace-nowrap">
+                      {plan.requiredPages}
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>

@@ -15,8 +15,10 @@ import {
 } from 'lucide-react';
 import { BookCoverPlaceholder } from '../components/BookCoverPlaceholder';
 import { EditBookModal } from '../components/EditBookModal';
+import { buildPhysicalInspectionPlan } from '../constants/bibliographicResearch';
 import { useLibrary } from '../context/LibraryContext';
 import { BOOK_CATEGORIES, BookCategory, CopyCondition } from '../types/library';
+import { isBookAwaitingPhysicalCheck, isBookIncompleteTitle } from '../utils/csvExporter';
 
 export const BookDetailsPage: React.FC = () => {
   const {
@@ -75,6 +77,9 @@ export const BookDetailsPage: React.FC = () => {
   const avail = getBookAvailability(book.id);
   const bookCopies = state.copies.filter((c) => c.bookId === book.id);
   const bookTransactions = state.transactions.filter((t) => t.bookId === book.id);
+  const needsPhysicalCheck = isBookAwaitingPhysicalCheck(book);
+  const hasIncompleteTitle = isBookIncompleteTitle(book);
+  const inspectionPlan = needsPhysicalCheck ? buildPhysicalInspectionPlan(book) : null;
 
   const handleAddCopy = (e: React.FormEvent) => {
     e.preventDefault();
@@ -169,6 +174,14 @@ export const BookDetailsPage: React.FC = () => {
               <h2 className="mt-1.5 font-serif text-2xl font-bold text-[#0F2342] sm:text-3xl">
                 {book.title}
               </h2>
+              {book.originalRegisterTitle && book.originalRegisterTitle !== book.title && (
+                <p className="mt-1 text-xs text-slate-500">
+                  Original shelf / register text preserved:{' '}
+                  <span className="font-medium text-slate-700">
+                    &ldquo;{book.originalRegisterTitle}&rdquo;
+                  </span>
+                </p>
+              )}
               <p className="mt-1 text-base text-slate-600">
                 {book.author ? `by ${book.author}` : 'Author to be confirmed'}
                 {book.coAuthors ? ` & ${book.coAuthors}` : ''}
@@ -180,19 +193,32 @@ export const BookDetailsPage: React.FC = () => {
 
             {/* Duplicate / Incomplete Title / Verification Notice */}
             {(book.needsDuplicateReview ||
-              book.hasIncompleteTitle ||
-              book.requiresPhysicalInspection ||
+              hasIncompleteTitle ||
+              needsPhysicalCheck ||
               book.copyVerificationNote) && (
-              <div className="rounded-lg border border-[#EBD5A7] bg-[#FFFBEB] px-4 py-3 text-xs text-[#92400E] space-y-1">
+              <div className="rounded-lg border border-[#EBD5A7] bg-[#FFFBEB] px-4 py-3 text-xs text-[#92400E] space-y-1.5">
                 <p className="font-semibold">
-                  {book.hasIncompleteTitle
+                  {hasIncompleteTitle
                     ? 'Incomplete / Unreadable Title — Physical Book Check Required'
                     : book.needsDuplicateReview
                     ? 'Flagged for Duplicate / Edition Review'
-                    : book.requiresPhysicalInspection
-                    ? 'Physical Shelf / Imprint Check Recommended'
+                    : needsPhysicalCheck
+                    ? 'Physical Shelf / Book Inspection Required'
                     : 'Shelf Verification Status'}
                 </p>
+                {inspectionPlan && (
+                  <div className="space-y-1 text-[11px] leading-relaxed text-[#78350F]">
+                    <p>
+                      <strong>Missing Information:</strong> {inspectionPlan.missingInfo}
+                    </p>
+                    <p>
+                      <strong>What Needs Checking:</strong> {inspectionPlan.exactCheckRequired}
+                    </p>
+                    <p>
+                      <strong>Required Pages / Proof:</strong> {inspectionPlan.requiredPages}
+                    </p>
+                  </div>
+                )}
                 {book.copyVerificationNote && (
                   <p className="leading-relaxed">{book.copyVerificationNote}</p>
                 )}

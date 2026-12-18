@@ -1,7 +1,10 @@
 import {
+  CATALOGUE_FINAL_VERIFICATION_FLAG_KEY,
+  CATALOGUE_FINAL_VERIFICATION_VERSION,
   CATALOGUE_RESEARCH_MIGRATION_FLAG_KEY,
   CATALOGUE_RESEARCH_MIGRATION_VERSION,
   RESEARCH_DATE,
+  buildPhysicalInspectionPlan,
   getResearchPatchForBook,
 } from '../constants/bibliographicResearch';
 import {
@@ -23,6 +26,12 @@ import {
   PhysicalCopy,
   VerificationStatus,
 } from '../types/library';
+import {
+  hasCompletedDuplicateAuditMigration,
+  markDuplicateAuditMigrationCompleted,
+  markPendingDuplicatePairsAwaitingVerification,
+  runInitialDuplicateAuditOnState,
+} from './duplicateAuditService';
 
 function makeRecordKey(row: SuppliedBookRow): string {
   const normTitle = row.title.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -93,10 +102,34 @@ export function markResearchMigrationCompleted(): void {
   }
 }
 
+export function hasCompletedFinalVerificationMigration(): boolean {
+  try {
+    return (
+      window.localStorage.getItem(CATALOGUE_FINAL_VERIFICATION_FLAG_KEY) ===
+      CATALOGUE_FINAL_VERIFICATION_VERSION
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function markFinalVerificationMigrationCompleted(): void {
+  try {
+    window.localStorage.setItem(
+      CATALOGUE_FINAL_VERIFICATION_FLAG_KEY,
+      CATALOGUE_FINAL_VERIFICATION_VERSION
+    );
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
 export function markAllCatalogueMigrationsCompleted(): void {
   markCatalogueMigrationCompleted();
   mark135CatalogueMigrationCompleted();
   markResearchMigrationCompleted();
+  markDuplicateAuditMigrationCompleted();
+  markFinalVerificationMigrationCompleted();
 }
 
 const KNOWN_SEEDED_AUTHOR_CORRECTIONS = new Set([
@@ -127,11 +160,32 @@ function makeResearchHistoryEntry(
   };
 }
 
+export interface ApplyResearchPatchOptions {
+  isV5Refresh?: boolean;
+  manuallyEditedFields?: Set<string>;
+}
+
 export function applyBibliographicResearchPatch(
   book: BookTitle,
-  historyCollector?: BookEditHistoryEntry[]
+  historyCollector?: BookEditHistoryEntry[],
+  options?: ApplyResearchPatchOptions
 ): BookTitle {
   const patch = getResearchPatchForBook(book);
+  const edited = options?.manuallyEditedFields;
+  const isV5Refresh = Boolean(options?.isV5Refresh);
+
+  let nextTitle = book.title;
+  let nextOriginalRegisterTitle = book.originalRegisterTitle;
+  if (patch.title && patch.title !== book.title && !edited?.has('Book Title')) {
+    nextOriginalRegisterTitle = book.originalRegisterTitle || book.title;
+    nextTitle = patch.title;
+    if (historyCollector) {
+      historyCollector.push(
+        makeResearchHistoryEntry(book.id, nextTitle, 'Book Title', book.title, patch.title)
+      );
+    }
+  }
+
   const currentAuthor = book.author.trim();
   const isUnverifiedRawAuthor =
     !currentAuthor ||
@@ -140,11 +194,17 @@ export function applyBibliographicResearchPatch(
     KNOWN_SEEDED_AUTHOR_CORRECTIONS.has(currentAuthor);
 
   let nextAuthor = book.author;
-  if (patch.author && patch.author !== currentAuthor && isUnverifiedRawAuthor) {
+  const canUpdateAuthor =
+    patch.author &&
+    patch.author !== currentAuthor &&
+    !edited?.has('Author Name') &&
+    (isUnverifiedRawAuthor || isV5Refresh);
+
+  if (canUpdateAuthor && patch.author) {
     nextAuthor = patch.author;
     if (historyCollector && currentAuthor && currentAuthor !== 'Author to be confirmed') {
       historyCollector.push(
-        makeResearchHistoryEntry(book.id, book.title, 'Author Name', currentAuthor, patch.author)
+        makeResearchHistoryEntry(book.id, nextTitle, 'Author Name', currentAuthor, patch.author)
       );
     }
   }
@@ -154,17 +214,20 @@ export function applyBibliographicResearchPatch(
   if (
     patch.ddc &&
     patch.ddc !== book.ddc &&
-    (!patch.previousDdc || book.ddc === patch.previousDdc)
+    !edited?.has('DDC Classification Number') &&
+    (!patch.previousDdc || book.ddc === patch.previousDdc || isV5Refresh)
   ) {
-    nextPreviousDdc = book.ddc;
+    if (book.ddc.trim()) {
+      nextPreviousDdc = book.previousDdc || book.ddc;
+    }
     nextDdc = patch.ddc;
     if (historyCollector) {
       historyCollector.push(
         makeResearchHistoryEntry(
           book.id,
-          book.title,
+          nextTitle,
           'DDC Classification Number',
-          book.ddc,
+          book.ddc || 'Blank (unclassified)',
           patch.ddc
         )
       );
@@ -173,39 +236,122 @@ export function applyBibliographicResearchPatch(
     nextPreviousDdc = patch.previousDdc;
   }
 
-  const nextCoAuthors = book.coAuthors || patch.coAuthors;
-  const nextEditor = book.editor || patch.editor;
-  const nextIllustrator = book.illustrator || patch.illustrator;
-  const nextTranslator = book.translator || patch.translator;
-  const nextPublisher = book.publisher || patch.publisher;
-  const nextSeries = book.series || patch.series;
-  const nextIsbn = book.isbn || patch.isbn;
-  const nextEdition = book.edition || patch.edition;
-  const nextPublicationYear = book.publicationYear || patch.publicationYear;
-  const nextRecommendedDdc = book.recommendedDdc || patch.recommendedDdc;
+  let nextCategory = book.category;
+  if (patch.category && patch.category !== book.category && !edited?.has('Category')) {
+    nextCategory = patch.category;
+    if (historyCollector) {
+      historyCollector.push(
+        makeResearchHistoryEntry(book.id, nextTitle, 'Category', book.category, patch.category)
+      );
+    }
+  }
 
-  const hasIncompleteTitle =
-    patch.hasIncompleteTitle ??
-    (book.title.includes('...') || /unreadable title/i.test(book.title));
+  const nextCoAuthors = edited?.has('Co-Authors')
+    ? book.coAuthors
+    : isV5Refresh
+    ? patch.coAuthors ?? book.coAuthors
+    : book.coAuthors || patch.coAuthors;
+  const nextEditor = edited?.has('Editor')
+    ? book.editor
+    : isV5Refresh
+    ? patch.editor ?? book.editor
+    : book.editor || patch.editor;
+  const nextIllustrator = edited?.has('Illustrator')
+    ? book.illustrator
+    : isV5Refresh
+    ? patch.illustrator ?? book.illustrator
+    : book.illustrator || patch.illustrator;
+  const nextTranslator = edited?.has('Translator')
+    ? book.translator
+    : isV5Refresh
+    ? patch.translator ?? book.translator
+    : book.translator || patch.translator;
+  const nextPublisher = edited?.has('Publisher')
+    ? book.publisher
+    : isV5Refresh
+    ? patch.publisher ?? book.publisher
+    : book.publisher || patch.publisher;
+  const nextSeries = edited?.has('Series')
+    ? book.series
+    : isV5Refresh
+    ? patch.series ?? book.series
+    : book.series || patch.series;
+  const nextIsbn = edited?.has('ISBN')
+    ? book.isbn
+    : isV5Refresh
+    ? patch.isbn ?? book.isbn
+    : book.isbn || patch.isbn;
+  const nextEdition = edited?.has('Edition')
+    ? book.edition
+    : isV5Refresh
+    ? patch.edition ?? book.edition
+    : book.edition || patch.edition;
+  const nextPublicationYear = edited?.has('Publication Year')
+    ? book.publicationYear
+    : isV5Refresh
+    ? patch.publicationYear ?? book.publicationYear
+    : book.publicationYear || patch.publicationYear;
+  const nextRecommendedDdc = isV5Refresh
+    ? patch.recommendedDdc ?? book.recommendedDdc
+    : book.recommendedDdc || patch.recommendedDdc;
 
-  const requiresPhysicalInspection =
-    patch.requiresPhysicalInspection ??
-    (hasIncompleteTitle ||
-      patch.verificationStatus === 'Needs physical book check' ||
-      patch.authorVerificationStatus === 'Needs physical book check' ||
-      patch.authorVerificationStatus === 'Unidentified');
+  const hasIncompleteTitle = edited?.has('Book Title')
+    ? (nextTitle.includes('...') && !/^it's me\b/i.test(nextTitle)) ||
+      /unreadable title/i.test(nextTitle)
+    : patch.hasIncompleteTitle ??
+      ((nextTitle.includes('...') && !/^it's me\b/i.test(nextTitle)) ||
+        /unreadable title/i.test(nextTitle));
+
+  const nextAuthorVerificationStatus = edited?.has('Author Verification Status')
+    ? book.authorVerificationStatus || patch.authorVerificationStatus
+    : patch.authorVerificationStatus;
+
+  const nextDdcVerificationStatus = edited?.has('DDC Verification Status')
+    ? book.ddcVerificationStatus || patch.ddcVerificationStatus
+    : patch.ddcVerificationStatus;
 
   const needsDuplicateReview = Boolean(book.needsDuplicateReview || patch.needsDuplicateReview);
 
-  let nextVerificationStatus = patch.verificationStatus;
-  if (hasIncompleteTitle || requiresPhysicalInspection || needsDuplicateReview) {
-    if (nextVerificationStatus === 'Verified') {
+  const requiresPhysicalInspection = edited?.has('Verification Status')
+    ? book.verificationStatus === 'Needs physical book check'
+    : patch.requiresPhysicalInspection ??
+      (hasIncompleteTitle ||
+        patch.verificationStatus === 'Needs physical book check' ||
+        nextAuthorVerificationStatus === 'Needs physical book check' ||
+        nextAuthorVerificationStatus === 'Unidentified');
+
+  let nextVerificationStatus = edited?.has('Verification Status')
+    ? book.verificationStatus
+    : book.verificationStatus === 'Potential Duplicate – Manual Review' && needsDuplicateReview
+    ? 'Potential Duplicate – Manual Review'
+    : patch.verificationStatus;
+
+  if (!edited?.has('Verification Status')) {
+    if (
+      nextVerificationStatus !== 'Potential Duplicate – Manual Review' &&
+      (hasIncompleteTitle || requiresPhysicalInspection || needsDuplicateReview) &&
+      nextVerificationStatus === 'Verified'
+    ) {
       nextVerificationStatus = 'Needs physical book check';
     }
   }
 
-  return {
+  const nextResearchCitations =
+    isV5Refresh || !book.researchCitations || book.researchCitations.length === 0
+      ? patch.researchCitations
+      : book.researchCitations;
+  const nextResearchDate = isV5Refresh ? RESEARCH_DATE : book.researchDate || RESEARCH_DATE;
+  const nextResearchConfidence = isV5Refresh
+    ? patch.researchConfidence
+    : book.researchConfidence || patch.researchConfidence;
+  const nextResearchNotes = isV5Refresh
+    ? patch.researchNotes
+    : book.researchNotes || patch.researchNotes;
+
+  const candidateBook: BookTitle = {
     ...book,
+    title: nextTitle,
+    originalRegisterTitle: nextOriginalRegisterTitle,
     author: nextAuthor,
     coAuthors: nextCoAuthors,
     editor: nextEditor,
@@ -214,6 +360,7 @@ export function applyBibliographicResearchPatch(
     ddc: nextDdc,
     previousDdc: nextPreviousDdc,
     recommendedDdc: nextRecommendedDdc,
+    category: nextCategory,
     publisher: nextPublisher,
     series: nextSeries,
     isbn: nextIsbn,
@@ -221,18 +368,32 @@ export function applyBibliographicResearchPatch(
     publicationYear: nextPublicationYear,
     needsDuplicateReview,
     verificationStatus: nextVerificationStatus,
-    authorVerificationStatus: patch.authorVerificationStatus,
-    ddcVerificationStatus: patch.ddcVerificationStatus,
+    authorVerificationStatus: nextAuthorVerificationStatus,
+    ddcVerificationStatus: nextDdcVerificationStatus,
     hasIncompleteTitle,
     requiresPhysicalInspection,
-    researchCitations:
-      book.researchCitations && book.researchCitations.length > 0
-        ? book.researchCitations
-        : patch.researchCitations,
-    researchDate: book.researchDate || RESEARCH_DATE,
-    researchConfidence: book.researchConfidence || patch.researchConfidence,
-    researchNotes: book.researchNotes || patch.researchNotes,
+    researchCitations: nextResearchCitations,
+    researchDate: nextResearchDate,
+    researchConfidence: nextResearchConfidence,
+    researchNotes: nextResearchNotes,
+    physicalCheckMissing: patch.physicalCheckMissing,
+    physicalCheckAction: patch.physicalCheckAction,
+    physicalCheckRequiredPages: patch.physicalCheckRequiredPages,
   };
+
+  if (requiresPhysicalInspection) {
+    const plan = buildPhysicalInspectionPlan(candidateBook);
+    candidateBook.physicalCheckMissing = patch.physicalCheckMissing || plan.missingInfo;
+    candidateBook.physicalCheckAction = patch.physicalCheckAction || plan.exactCheckRequired;
+    candidateBook.physicalCheckRequiredPages =
+      patch.physicalCheckRequiredPages || plan.requiredPages;
+  } else {
+    candidateBook.physicalCheckMissing = undefined;
+    candidateBook.physicalCheckAction = undefined;
+    candidateBook.physicalCheckRequiredPages = undefined;
+  }
+
+  return candidateBook;
 }
 
 function build135CatalogueBooks(startingId: number): BookTitle[] {
@@ -376,7 +537,7 @@ export function buildInitialLibraryState(): LibraryState {
     applyBibliographicResearchPatch(book, researchHistory)
   );
 
-  return {
+  const preAuditState: LibraryState = {
     books: allBooks,
     copies: shelf.copies,
     students: [],
@@ -402,6 +563,8 @@ export function buildInitialLibraryState(): LibraryState {
       },
     ],
   };
+
+  return runInitialDuplicateAuditOnState(preAuditState);
 }
 
 /**
@@ -531,6 +694,8 @@ export function runInitialCatalogueMigration(currentState: LibraryState): {
     mark135CatalogueMigrationCompleted();
   }
 
+  let ranResearchInThisPass = false;
+
   if (!hasCompletedResearchMigration()) {
     const researchHistory: BookEditHistoryEntry[] = [];
     const enrichedBooks = workingState.books.map((book) =>
@@ -553,7 +718,59 @@ export function runInitialCatalogueMigration(currentState: LibraryState): {
     };
 
     markResearchMigrationCompleted();
+    ranResearchInThisPass = true;
     didMigrate = true;
+  }
+
+  if (!hasCompletedDuplicateAuditMigration()) {
+    workingState = runInitialDuplicateAuditOnState(workingState);
+    markDuplicateAuditMigrationCompleted();
+    didMigrate = true;
+  }
+
+  if (!hasCompletedFinalVerificationMigration()) {
+    if (!ranResearchInThisPass) {
+      const manualEditsByBookId = new Map<number, Set<string>>();
+      for (const entry of workingState.editHistory || []) {
+        if (entry.changeSource === 'Single Edit' || entry.changeSource === 'Bulk Edit') {
+          const set = manualEditsByBookId.get(entry.bookId) || new Set<string>();
+          set.add(entry.fieldChanged);
+          manualEditsByBookId.set(entry.bookId, set);
+        }
+      }
+
+      const finalVerificationHistory: BookEditHistoryEntry[] = [];
+      const updatedBooks = workingState.books.map((book) =>
+        applyBibliographicResearchPatch(book, finalVerificationHistory, {
+          isV5Refresh: true,
+          manuallyEditedFields: manualEditsByBookId.get(book.id),
+        })
+      );
+
+      workingState = markPendingDuplicatePairsAwaitingVerification({
+        ...workingState,
+        books: updatedBooks,
+        editHistory: [...finalVerificationHistory, ...(workingState.editHistory || [])].slice(
+          0,
+          250
+        ),
+        activities: [
+          {
+            id: `ACT-FINAL-VER-${Date.now()}`,
+            timestamp: new Date().toISOString(),
+            type: 'CATALOGUE_EDIT' as const,
+            description: `Completed final bibliographic verification pass across ${updatedBooks.length} records (${finalVerificationHistory.length} title, author, category & DDC refinements logged; unresolved duplicate pairs kept intact as Awaiting Physical Verification).`,
+          },
+          ...workingState.activities,
+        ].slice(0, 50),
+      });
+      didMigrate = true;
+    } else {
+      workingState = markPendingDuplicatePairsAwaitingVerification(workingState);
+      didMigrate = true;
+    }
+
+    markFinalVerificationMigrationCompleted();
   }
 
   return { state: workingState, migrated: didMigrate };

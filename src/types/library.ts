@@ -23,6 +23,7 @@ export const VERIFICATION_STATUSES = [
   'Verified',
   'Probable',
   'Needs physical book check',
+  'Potential Duplicate – Manual Review',
   'Unidentified',
   'Provisional',
   'Author to be confirmed',
@@ -71,6 +72,7 @@ export type ExchangeType = 'Exchange' | 'Donation';
 export type NavPage =
   | 'dashboard'
   | 'catalogue'
+  | 'accession-register'
   | 'book-details'
   | 'issue-return'
   | 'exchange'
@@ -79,11 +81,68 @@ export type NavPage =
   | 'reports'
   | 'about';
 
+export const ACCESSION_BOOK_STATUSES = [
+  'Available',
+  'Issued',
+  'Under Maintenance',
+  'Lost',
+] as const;
+
+export type AccessionBookStatus = (typeof ACCESSION_BOOK_STATUSES)[number];
+
+export const ACCESSION_CONDITIONS = ['New', 'Good', 'Damaged'] as const;
+
+export type AccessionCondition = (typeof ACCESSION_CONDITIONS)[number];
+
+export interface AccessionRecord {
+  id: string; // e.g., "ACC-1"
+  accessionNumber: number; // Permanent unique positive sequential integer (1..5000+)
+  bookId: number; // Linked BookTitle.id in the catalogue
+  copyId: string; // Linked PhysicalCopy.id for live Issue & Return sync
+  bookTitle: string;
+  bookTitleKannada?: string;
+  authorName: string; // Explicit "Unknown" allowed
+  authorNameKannada?: string;
+  ddc?: string;
+  category?: BookCategory;
+  publisher?: string;
+  edition?: string;
+  publicationYear?: string;
+  isbn?: string;
+  language?: BookLanguage;
+  shelfLocation?: string;
+  dateOfAccession: string; // YYYY-MM-DD
+  condition: AccessionCondition;
+  status: AccessionBookStatus;
+  notes?: string;
+  version?: number; // Monotonic optimistic concurrency version
+  createdByUid?: string;
+  createdByName?: string;
+  updatedByUid?: string;
+  updatedByName?: string;
+  createdAt: string; // ISO string
+  updatedAt: string; // ISO string
+}
+
+export interface AccessionEditHistoryEntry {
+  id: string;
+  recordId: string;
+  accessionNumber: number;
+  bookTitle: string;
+  fieldChanged: string;
+  previousValue: string;
+  newValue: string;
+  changedAt: string; // ISO string
+  modifiedBy: string;
+}
+
 export interface BookTitle {
   id: number;
   bookNumber?: number; // Supplied register/catalogue book number (e.g. 1–135)
   title: string;
+  titleKannada?: string; // Optional Kannada Unicode title
   author: string; // Primary author, or "Author to be confirmed" / "Unidentified" / empty when unknown
+  authorKannada?: string; // Optional Kannada Unicode author
   coAuthors?: string; // Co-authors where applicable
   editor?: string; // Editor where work is edited
   illustrator?: string; // Illustrator in separate field when documented
@@ -113,12 +172,22 @@ export interface BookTitle {
   ddcVerificationStatus?: DdcVerificationStatus;
   hasIncompleteTitle?: boolean;
   requiresPhysicalInspection?: boolean;
+  originalRegisterTitle?: string; // Preserved verbatim shelf register text when an incomplete/OCR title is recovered
+  physicalCheckMissing?: string; // Structured summary of missing details for the physical inspection queue
+  physicalCheckAction?: string; // Exact verification step required at the library shelf
+  physicalCheckRequiredPages?: string; // e.g., "Cover Page + Title Page + Copyright Page"
   researchCitations?: ResearchCitation[];
   researchDate?: string; // YYYY-MM-DD
   researchConfidence?: 'High' | 'Medium' | 'Low' | 'Unverified';
   researchNotes?: string;
   notes?: string;
   addedAt: string; // YYYY-MM-DD
+  version?: number;
+  createdByUid?: string;
+  createdByName?: string;
+  updatedByUid?: string;
+  updatedByName?: string;
+  updatedAt?: string;
   isDemo?: boolean;
 }
 
@@ -180,8 +249,13 @@ export interface ActivityLogItem {
     | 'CATALOGUE_ADD'
     | 'CATALOGUE_EDIT'
     | 'CATALOGUE_IMPORT'
+    | 'ACCESSION_ADD'
+    | 'ACCESSION_EDIT'
+    | 'ACCESSION_DELETE'
+    | 'ACCESSION_IMPORT'
     | 'MEMBER_ADD'
-    | 'EXCHANGE_UPDATE';
+    | 'EXCHANGE_UPDATE'
+    | 'DUPLICATE_AUDIT';
   description: string;
 }
 
@@ -193,7 +267,13 @@ export interface BookEditHistoryEntry {
   previousValue: string;
   newValue: string;
   changedAt: string; // ISO string
-  changeSource: 'Single Edit' | 'Bulk Edit' | 'Undo' | 'Bibliographic Research';
+  changeSource:
+    | 'Single Edit'
+    | 'Bulk Edit'
+    | 'Undo'
+    | 'Bibliographic Research'
+    | 'Duplicate Audit'
+    | 'Duplicate Merge';
 }
 
 export interface RecentEditUndoSnapshot {
@@ -201,6 +281,60 @@ export interface RecentEditUndoSnapshot {
   previousBooks: BookTitle[];
   previousCopies: PhysicalCopy[];
   createdAt: string;
+}
+
+export type DuplicateMatchType =
+  | 'Exact Title & ISBN'
+  | 'Same Title Across Sections'
+  | 'Shared ISBN / Title Variant'
+  | 'Similar Core Title & Author'
+  | 'Confirmed Second Copy';
+
+export interface DuplicateReviewPair {
+  id: string;
+  primaryBookId: number;
+  candidateBookId: number;
+  matchType: DuplicateMatchType;
+  reason: string;
+  status: 'Pending' | 'Awaiting Physical Verification' | 'Merged' | 'Kept Separate';
+  resolutionNote?: string;
+  resolvedAt?: string;
+}
+
+export interface DuplicateAuditLogEntry {
+  id: string;
+  timestamp: string; // ISO string
+  action:
+    | 'Backup Created'
+    | 'Consolidated Physical Copy'
+    | 'Removed Redundant Duplicate'
+    | 'Kept Separate';
+  masterBookId: number;
+  masterBookNumber?: number;
+  masterBookTitle: string;
+  removedBookId?: number;
+  removedBookNumber?: number;
+  removedBookTitle?: string;
+  removedBookDdc?: string;
+  removedBookAuthor?: string;
+  preservedPhysicalCopies: number;
+  updatedTransactionsCount: number;
+  backupId?: string;
+  details: string;
+}
+
+export interface LibraryBackupSummary {
+  id: string;
+  createdAt: string; // ISO string
+  reason: string;
+  bookCount: number;
+  copyCount: number;
+  transactionCount: number;
+}
+
+export interface LibraryBackupSnapshot {
+  summary: LibraryBackupSummary;
+  state: LibraryState;
 }
 
 export interface ImportAuditMeta {
@@ -213,11 +347,19 @@ export interface ImportAuditMeta {
 export interface LibraryState {
   books: BookTitle[];
   copies: PhysicalCopy[];
+  accessionRecords?: AccessionRecord[];
+  accessionSequenceLast?: number;
+  retiredAccessionNumbers?: number[];
+  accessionEditHistory?: AccessionEditHistoryEntry[];
   students: StudentMember[];
   transactions: IssueTransaction[];
   exchanges: ExchangeRequest[];
   activities: ActivityLogItem[];
   editHistory: BookEditHistoryEntry[];
+  duplicateReviewPairs?: DuplicateReviewPair[];
+  duplicateAuditLogs?: DuplicateAuditLogEntry[];
+  backupSummaries?: LibraryBackupSummary[];
+  duplicateAuditCompletedAt?: string;
   importAuditMeta?: ImportAuditMeta;
   lastImportedFileName?: string;
   lastImportedAt?: string;
@@ -236,3 +378,71 @@ export interface BookAvailabilitySummary {
     | 'Availability not verified';
   accessionNumbers: string[];
 }
+
+export type StaffRole = 'admin' | 'librarian' | 'viewer';
+
+export interface StaffUserProfile {
+  uid: string;
+  displayName: string;
+  role: StaffRole;
+  active: boolean;
+  email?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CloudCounters {
+  accessionSequenceLast: number;
+  nextBookId: number;
+  totalBooks: number;
+  totalAccessions: number;
+  totalAvailableAccessions: number;
+  totalIssuedAccessions: number;
+  retiredCount: number;
+  migrationCompletedAt?: string;
+  migrationVersion?: string;
+  updatedByUid?: string;
+  updatedByName?: string;
+  updatedAt?: string;
+}
+
+export interface EditConflictInfo<T> {
+  recordLabel: string;
+  clientVersion: number;
+  serverVersion: number;
+  updatedByName: string;
+  updatedAt: string;
+  serverRecord: T;
+}
+
+export interface MigrationProgress {
+  stage: string;
+  completed: number;
+  total: number;
+}
+
+export interface MigrationVerificationReport {
+  verifiedAt: string;
+  localCounts: {
+    books: number;
+    copies: number;
+    accessionRecords: number;
+    retiredNumbers: number;
+    students: number;
+    transactions: number;
+    exchanges: number;
+  };
+  cloudCounts: {
+    books: number;
+    copies: number;
+    accessionRecords: number;
+    retiredNumbers: number;
+    students: number;
+    transactions: number;
+    exchanges: number;
+  };
+  sampleEnglishTitle?: string;
+  sampleKannadaTitle?: string;
+  allCountsMatched: boolean;
+}
+

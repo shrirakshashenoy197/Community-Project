@@ -3,6 +3,7 @@ import {
   EXCHANGE_STATUSES,
   LibraryState,
 } from '../types/library';
+import { isBookAwaitingPhysicalCheck, isBookIncompleteTitle } from './csvExporter';
 
 export interface PdfReportOptions {
   preparedBy?: string;
@@ -316,25 +317,15 @@ export async function exportLibraryReportPdf(
         (!b.ddcVerificationStatus && b.ddc.trim() !== '')) &&
       b.ddc.trim() !== ''
   ).length;
-  const incompleteTitlesCount = state.books.filter(
-    (b) =>
-      Boolean(b.hasIncompleteTitle) ||
-      b.title.includes('...') ||
-      /unreadable title/i.test(b.title)
-  ).length;
+  const incompleteTitlesCount = state.books.filter(isBookIncompleteTitle).length;
+  const awaitingPhysicalCheckCount = state.books.filter(isBookAwaitingPhysicalCheck).length;
   const fullyVerifiedCount = state.books.filter(
     (b) =>
       b.verificationStatus === 'Verified' &&
       b.authorVerificationStatus === 'Verified' &&
       b.ddcVerificationStatus === 'Verified' &&
-      !b.hasIncompleteTitle &&
-      !b.requiresPhysicalInspection
-  ).length;
-  const awaitingPhysicalCheckCount = state.books.filter(
-    (b) =>
-      Boolean(b.requiresPhysicalInspection) ||
-      b.verificationStatus === 'Needs physical book check' ||
-      Boolean(b.hasIncompleteTitle)
+      !isBookIncompleteTitle(b) &&
+      !isBookAwaitingPhysicalCheck(b)
   ).length;
 
   const verifiedBooks = state.books.filter((b) => b.copyCountVerified);

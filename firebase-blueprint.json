@@ -1,0 +1,976 @@
+{
+  "entities": {
+    "StaffUser": {
+      "title": "StaffUser",
+      "description": "Authorized library user role and non-PII display profile",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "librarian", "viewer"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "role", "active", "createdAt", "updatedAt"]
+    },
+    "StaffUserPrivate": {
+      "title": "StaffUserPrivate",
+      "description": "Isolated PII document storing staff user email address",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "LibraryCounters": {
+      "title": "LibraryCounters",
+      "description": "Atomic sequence counters and aggregate metadata for the school library",
+      "type": "object",
+      "properties": {
+        "visibility": {
+          "type": "string",
+          "enum": ["library"]
+        },
+        "accessionSequenceLast": {
+          "type": "integer"
+        },
+        "nextBookId": {
+          "type": "integer"
+        },
+        "totalBooks": {
+          "type": "integer"
+        },
+        "totalAccessions": {
+          "type": "integer"
+        },
+        "totalAvailableAccessions": {
+          "type": "integer"
+        },
+        "totalIssuedAccessions": {
+          "type": "integer"
+        },
+        "retiredCount": {
+          "type": "integer"
+        },
+        "migrationCompletedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "migrationVersion": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "visibility",
+        "accessionSequenceLast",
+        "nextBookId",
+        "updatedByUid",
+        "updatedByName",
+        "updatedAt"
+      ]
+    },
+    "CatalogueBook": {
+      "title": "CatalogueBook",
+      "description": "Verified school library catalogue book title with English and Kannada metadata and concurrency version",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "bookNumber": {
+          "type": "integer"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "titleLower": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "titleKannada": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "author": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "authorLower": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "authorKannada": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "coAuthors": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "editor": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "illustrator": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "translator": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "ddc": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "language": {
+          "type": "string",
+          "enum": ["English", "Kannada", "Multilingual"]
+        },
+        "publisher": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "series": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "isbn": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "edition": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "publicationYear": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "volumeNumber": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "volumeSubtitle": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "setName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "localShelfLabel": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "sourceSection": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "sourceEntriesCount": {
+          "type": "integer"
+        },
+        "copyCountVerified": {
+          "type": "boolean"
+        },
+        "copyVerificationNote": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "verificationStatus": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "authorVerificationStatus": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "ddcVerificationStatus": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "needsDuplicateReview": {
+          "type": "boolean"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "researchNotes": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "addedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "searchTokens": {
+          "type": "array",
+          "description": "Bounded list of up to 40 normalized English and Kannada Unicode search tokens"
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["library"]
+        },
+        "version": {
+          "type": "integer"
+        },
+        "createdByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "titleLower",
+        "author",
+        "authorLower",
+        "ddc",
+        "category",
+        "language",
+        "copyCountVerified",
+        "verificationStatus",
+        "searchTokens",
+        "visibility",
+        "version",
+        "createdByUid",
+        "createdByName",
+        "updatedByUid",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PhysicalCopy": {
+      "title": "PhysicalCopy",
+      "description": "Individual physical copy linked to a CatalogueBook",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "bookId": {
+          "type": "integer"
+        },
+        "accessionNumber": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "condition": {
+          "type": "string",
+          "enum": ["Good", "Fair", "Worn", "Unverified"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Available", "Issued", "Missing / Repair", "Unverified"]
+        },
+        "sourceNote": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["library"]
+        },
+        "version": {
+          "type": "integer"
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "bookId",
+        "accessionNumber",
+        "condition",
+        "status",
+        "visibility",
+        "version",
+        "updatedByUid",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AccessionRecord": {
+      "title": "AccessionRecord",
+      "description": "Official permanent school library accession register record keyed by unique numeric accession number",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^ACC-[0-9]+$"
+        },
+        "accessionNumber": {
+          "type": "integer"
+        },
+        "bookId": {
+          "type": "integer"
+        },
+        "copyId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "bookTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "bookTitleLower": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "bookTitleKannada": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "authorNameLower": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "authorNameKannada": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "ddc": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "publisher": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "edition": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "publicationYear": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "isbn": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "language": {
+          "type": "string",
+          "enum": ["English", "Kannada", "Multilingual"]
+        },
+        "shelfLocation": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "dateOfAccession": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "condition": {
+          "type": "string",
+          "enum": ["New", "Good", "Damaged"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Available", "Issued", "Under Maintenance", "Lost"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "searchTokens": {
+          "type": "array",
+          "description": "Bounded list of up to 40 normalized English and Kannada Unicode search tokens"
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["library"]
+        },
+        "version": {
+          "type": "integer"
+        },
+        "createdByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "accessionNumber",
+        "bookId",
+        "copyId",
+        "bookTitle",
+        "bookTitleLower",
+        "authorName",
+        "authorNameLower",
+        "dateOfAccession",
+        "condition",
+        "status",
+        "searchTokens",
+        "visibility",
+        "version",
+        "createdByUid",
+        "createdByName",
+        "updatedByUid",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RetiredAccession": {
+      "title": "RetiredAccession",
+      "description": "Permanently retired accession number sentinel to prevent number reuse",
+      "type": "object",
+      "properties": {
+        "accessionNumber": {
+          "type": "integer"
+        },
+        "previousTitle": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "retiredByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "retiredByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["library"]
+        },
+        "retiredAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "accessionNumber",
+        "previousTitle",
+        "retiredByUid",
+        "retiredByName",
+        "visibility",
+        "retiredAt"
+      ]
+    },
+    "StudentMember": {
+      "title": "StudentMember",
+      "description": "School student borrower record accessible strictly to authorized library staff",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "grade": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "contact": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "registeredAt": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["staff"]
+        },
+        "createdByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "grade",
+        "registeredAt",
+        "visibility",
+        "createdByUid",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "IssueTransaction": {
+      "title": "IssueTransaction",
+      "description": "Circulation issue and return loan record",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "bookId": {
+          "type": "integer"
+        },
+        "copyId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "issueDate": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "dueDate": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "returnDate": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Issued", "Returned"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["staff"]
+        },
+        "createdByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "bookId",
+        "copyId",
+        "studentId",
+        "issueDate",
+        "dueDate",
+        "status",
+        "visibility",
+        "createdByUid",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ExchangeRequest": {
+      "title": "ExchangeRequest",
+      "description": "Book exchange or donation submission",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["Exchange", "Donation"]
+        },
+        "bookTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "author": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "offeredInReturn": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "contributorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "contributorGrade": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "condition": {
+          "type": "string",
+          "enum": ["Like New", "Good", "Fair", "Worn"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Pending", "Approved", "Rejected", "Completed"]
+        },
+        "submittedAt": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "reviewedAt": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "librarianNote": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "submittedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["library"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "bookTitle",
+        "category",
+        "contributorName",
+        "contributorGrade",
+        "condition",
+        "status",
+        "submittedAt",
+        "submittedByUid",
+        "visibility",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EditHistoryEntry": {
+      "title": "EditHistoryEntry",
+      "description": "Immutable audit log entry for catalogue and accession record edits",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "scope": {
+          "type": "string",
+          "enum": ["catalogue", "accession"]
+        },
+        "recordId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "bookId": {
+          "type": "integer"
+        },
+        "accessionNumber": {
+          "type": "integer"
+        },
+        "bookTitle": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "fieldChanged": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "previousValue": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "newValue": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "changeSource": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "modifiedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "modifiedByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["staff"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "scope",
+        "recordId",
+        "bookTitle",
+        "fieldChanged",
+        "previousValue",
+        "newValue",
+        "modifiedByUid",
+        "modifiedByName",
+        "visibility",
+        "createdAt"
+      ]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Immutable library operational activity log entry",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "actorUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "actorName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["staff"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "type", "description", "actorUid", "actorName", "visibility", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/staffUsers/{userId}": {
+      "schema": { "$ref": "#/entities/StaffUser" },
+      "description": "Non-PII staff user role profile"
+    },
+    "/staffUsers/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/StaffUserPrivate" },
+      "description": "Isolated staff user PII (email)"
+    },
+    "/libraryMeta/{metaId}": {
+      "schema": { "$ref": "#/entities/LibraryCounters" },
+      "description": "Atomic sequence counters and aggregate library metrics"
+    },
+    "/books/{bookDocId}": {
+      "schema": { "$ref": "#/entities/CatalogueBook" },
+      "description": "Shared multi-user school library catalogue titles"
+    },
+    "/copies/{copyId}": {
+      "schema": { "$ref": "#/entities/PhysicalCopy" },
+      "description": "Physical copies linked to catalogue books"
+    },
+    "/accessionRecords/{accDocId}": {
+      "schema": { "$ref": "#/entities/AccessionRecord" },
+      "description": "Permanent accession register keyed by unique numeric accession number"
+    },
+    "/accessionRetired/{accDocId}": {
+      "schema": { "$ref": "#/entities/RetiredAccession" },
+      "description": "Permanently retired accession numbers that can never be reused"
+    },
+    "/students/{studentId}": {
+      "schema": { "$ref": "#/entities/StudentMember" },
+      "description": "Registered student members (staff-only PII protection)"
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/IssueTransaction" },
+      "description": "Book issue and return loans (staff-only)"
+    },
+    "/exchanges/{exchangeId}": {
+      "schema": { "$ref": "#/entities/ExchangeRequest" },
+      "description": "Student book exchange and donation submissions"
+    },
+    "/editHistory/{entryId}": {
+      "schema": { "$ref": "#/entities/EditHistoryEntry" },
+      "description": "Immutable edit history entries for catalogue and accession register"
+    },
+    "/activities/{activityId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Immutable library desk activity feed"
+    }
+  }
+}

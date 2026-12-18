@@ -6,6 +6,44 @@ import {
   runInitialCatalogueMigration,
 } from '../services/libraryInitService';
 import {
+  createRecoverableBackup,
+  detectDuplicateCandidates,
+  isDuplicatePairPendingVerification,
+  mergeDuplicateBooksInState,
+  rejectDuplicatePairInState,
+  restoreStateFromBackup,
+} from '../services/duplicateAuditService';
+import {
+  bulkImportAccessionRecordsInState,
+  createAccessionRecordInState,
+  CreateAccessionPayload,
+  deleteAccessionRecordInState,
+  getActiveNumericAccessionSet,
+  getNextAccessionNumber,
+  getRetiredAccessionSet,
+  parsePositiveAccessionInt,
+  updateAccessionRecordInState,
+  UpdateAccessionPayload,
+} from '../services/accessionRegisterService';
+import {
+  BatchedImportResult,
+  bulkImportAccessionRecordsCloud,
+  CloudAccessionMutationResult,
+  CloudActor,
+  CloudBookMutationResult,
+  createAccessionRecordCloud,
+  deleteAccessionRecordCloud,
+  fetchStaffOperationalCollectionsCloud,
+  subscribeToLibraryCounters,
+  syncExchangeCloud,
+  syncIssueBookCloud,
+  syncReturnBookCloud,
+  syncStudentCloud,
+  updateAccessionRecordCloud,
+  upsertCatalogueBookCloud,
+} from '../services/firestoreLibraryService';
+import {
+  AccessionRecord,
   ActivityLogItem,
   AuthorVerificationStatus,
   BookAvailabilitySummary,
@@ -13,6 +51,7 @@ import {
   BookEditHistoryEntry,
   BookLanguage,
   BookTitle,
+  CloudCounters,
   CopyCondition,
   DdcVerificationStatus,
   ExchangeRequest,
@@ -33,6 +72,7 @@ import {
   saveDemoAdminFlag,
   saveLibraryState,
 } from '../utils/storage';
+import { useAuth } from './AuthContext';
 
 export interface ToastMessage {
   id: string;
@@ -70,7 +110,9 @@ export interface AddBookPayload {
 
 export interface EditBookDetailsPayload {
   title: string;
+  titleKannada?: string;
   author: string;
+  authorKannada?: string;
   coAuthors: string;
   editor: string;
   illustrator: string;
@@ -94,6 +136,8 @@ export interface EditBookDetailsPayload {
   ddcVerificationStatus: DdcVerificationStatus;
   researchNotes?: string;
   notes?: string;
+  expectedVersion?: number;
+  forceOverwrite?: boolean;
 }
 
 export interface IssueBookPayload {
@@ -181,6 +225,72 @@ interface LibraryContextValue {
   returnBook: (transactionId: string, returnDate: string) => boolean;
   submitExchangeRequest: (payload: SubmitExchangePayload) => ExchangeRequest;
   updateExchangeStatus: (exchangeId: string, status: ExchangeStatus, librarianNote?: string) => void;
+  runDuplicateScan: () => number;
+  approveDuplicateMerge: (params: {
+    masterBookId: number;
+    duplicateBookId: number;
+    mergeMode: 'consolidate-physical-copy' | 'remove-redundant';
+    reason: string;
+    pairId?: string;
+  }) => boolean;
+  rejectDuplicatePair: (pairId: string, resolutionNote?: string) => void;
+  createBackupNow: (reason?: string) => void;
+  restoreBackupSnapshot: (backupId: string) => boolean;
+  cloudCounters: CloudCounters | null;
+  cloudConnected: boolean;
+  refreshCloudState: () => Promise<void>;
+  getNextAccessionNo: () => number;
+  addAccessionRecord: (
+    payload: CreateAccessionPayload
+  ) => { ok: boolean; error?: string; record?: AccessionRecord };
+  addAccessionRecordAsync: (
+    payload: CreateAccessionPayload & {
+      bookTitleKannada?: string;
+      authorNameKannada?: string;
+    }
+  ) => Promise<CloudAccessionMutationResult>;
+  updateAccessionRecord: (
+    recordId: string,
+    payload: UpdateAccessionPayload
+  ) => { ok: boolean; error?: string };
+  updateAccessionRecordAsync: (
+    recordId: string,
+    accessionNumber: number,
+    payload: UpdateAccessionPayload & {
+      bookTitleKannada?: string;
+      authorNameKannada?: string;
+    },
+    expectedVersion: number,
+    forceOverwrite?: boolean
+  ) => Promise<CloudAccessionMutationResult>;
+  deleteAccessionRecord: (recordId: string) => boolean;
+  deleteAccessionRecordAsync: (
+    recordId: string,
+    accessionNumber: number
+  ) => Promise<{ ok: boolean; error?: string }>;
+  importAccessionRecords: (
+    rows: CreateAccessionPayload[],
+    fileName: string
+  ) => {
+    importedCount: number;
+    linkedExistingTitlesCount: number;
+    createdNewTitlesCount: number;
+  };
+  importAccessionRecordsBatchedAsync: (
+    rows: Array<{
+      rowNumber: number;
+      payload: CreateAccessionPayload & {
+        bookTitleKannada?: string;
+        authorNameKannada?: string;
+      };
+    }>,
+    fileName: string,
+    onProgress?: (done: number, total: number) => void
+  ) => Promise<BatchedImportResult>;
+  saveBookDetailsCloudAsync: (
+    bookId: number,
+    payload: EditBookDetailsPayload
+  ) => Promise<CloudBookMutationResult>;
   clearAllData: () => void;
   restoreDemoData: () => void;
 }
@@ -204,7 +314,9 @@ function makeActivity(
 }
 
 export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { authReady, user, isStaff, staffProfile } = useAuth();
   const [state, setState] = useState<LibraryState>(() => loadLibraryState());
+  const [cloudCounters, setCloudCounters] = useState<CloudCounters | null>(null);
   const [activePage, setActivePage] = useState<NavPage>('dashboard');
   const [selectedBookId, setSelectedBookId] = useState<number | null>(() => {
     const loaded = loadLibraryState();
@@ -212,10 +324,22 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
   });
   const [catalogueSearch, setCatalogueSearch] = useState('');
   const [catalogueVerificationFilter, setCatalogueVerificationFilter] = useState<string>('All');
-  const [isDemoAdmin, setIsDemoAdminState] = useState<boolean>(() => loadDemoAdminFlag());
+  const [isDemoAdminState, setIsDemoAdminState] = useState<boolean>(() => loadDemoAdminFlag());
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
   const [recentUndoSnapshot, setRecentUndoSnapshot] = useState<RecentEditUndoSnapshot | null>(null);
+
+  const isDemoAdmin = isStaff || isDemoAdminState;
+  const cloudConnected = Boolean(cloudCounters !== null || isStaff);
+
+  const currentActor = useMemo<CloudActor | null>(() => {
+    if (!user || !isStaff) return null;
+    return {
+      uid: user.uid,
+      displayName:
+        staffProfile?.displayName || user.displayName || user.email || 'Authorized Librarian',
+    };
+  }, [user, isStaff, staffProfile?.displayName]);
 
   // One-time migration on initial load: populates localStorage with verified shelf records
   useEffect(() => {
@@ -231,6 +355,38 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
   useEffect(() => {
     saveLibraryState(state);
   }, [state]);
+
+  // Live subscription to shared Firestore counters (lightweight 1-doc listener)
+  useEffect(() => {
+    const unsub = subscribeToLibraryCounters((counters) => {
+      setCloudCounters(counters);
+    });
+    return unsub;
+  }, []);
+
+  const refreshCloudState = async () => {
+    if (!authReady || !isStaff) return;
+    try {
+      const ops = await fetchStaffOperationalCollectionsCloud();
+      setState((prev) => ({
+        ...prev,
+        students: ops.students.length > 0 ? ops.students : prev.students,
+        transactions: ops.transactions.length > 0 ? ops.transactions : prev.transactions,
+        exchanges: ops.exchanges.length > 0 ? ops.exchanges : prev.exchanges,
+        activities: ops.activities.length > 0 ? ops.activities : prev.activities,
+        editHistory: ops.editHistory.length > 0 ? ops.editHistory : prev.editHistory,
+      }));
+    } catch {
+      // Keep local view intact if offline
+    }
+  };
+
+  useEffect(() => {
+    if (authReady && isStaff) {
+      void refreshCloudState();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authReady, isStaff, user?.uid]);
 
   const setDemoAdmin = (enabled: boolean) => {
     setIsDemoAdminState(enabled);
@@ -307,9 +463,10 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
       };
     }
 
-    const availableCopies = bookCopies.filter((c) => c.status === 'Available').length;
-    const issuedCopies = bookCopies.filter((c) => c.status === 'Issued').length;
-    const damagedCopies = bookCopies.filter((c) => c.status === 'Missing / Repair').length;
+    const verifiedBookCopies = bookCopies.filter((c) => c.status !== 'Unverified');
+    const availableCopies = verifiedBookCopies.filter((c) => c.status === 'Available').length;
+    const issuedCopies = verifiedBookCopies.filter((c) => c.status === 'Issued').length;
+    const damagedCopies = verifiedBookCopies.filter((c) => c.status === 'Missing / Repair').length;
 
     let statusLabel: BookAvailabilitySummary['statusLabel'] = 'Unavailable';
     if (availableCopies > 0) {
@@ -319,7 +476,7 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
 
     return {
-      totalCopies: bookCopies.length,
+      totalCopies: verifiedBookCopies.length,
       trackedCopyRecords: bookCopies.length,
       availableCopies,
       issuedCopies,
@@ -408,6 +565,12 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
         ...prev.activities,
       ].slice(0, 50),
     }));
+
+    if (currentActor) {
+      void upsertCatalogueBookCloud(newBook, null, [], currentActor).catch(() => {
+        notify('error', `Saved locally, but cloud sync for "${newBook.title}" failed. Check connection.`);
+      });
+    }
 
     setSelectedBookId(nextId);
     notify('success', `Added "${newBook.title}" to the catalogue as Book #${nextId}.`);
@@ -677,7 +840,8 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
     const ddcChanged = cleanDdc !== target.ddc;
     const nextHasIncompleteTitle =
-      cleanTitle.includes('...') || /unreadable title/i.test(cleanTitle);
+      (cleanTitle.includes('...') && !/^it's me\b/i.test(cleanTitle)) ||
+      /unreadable title/i.test(cleanTitle);
     const nextRequiresPhysicalInspection =
       payload.verificationStatus === 'Needs physical book check'
         ? true
@@ -710,7 +874,11 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
         ? undefined
         : target.copyVerificationNote || 'Copy count needs verification',
       needsDuplicateReview:
-        payload.verificationStatus === 'Verified' ? false : target.needsDuplicateReview,
+        payload.verificationStatus === 'Potential Duplicate – Manual Review'
+          ? true
+          : payload.verificationStatus === 'Verified'
+          ? false
+          : target.needsDuplicateReview,
       verificationStatus: payload.verificationStatus,
       authorVerificationStatus: payload.authorVerificationStatus,
       ddcVerificationStatus: payload.ddcVerificationStatus,
@@ -913,18 +1081,34 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
 
     const target = state.books.find((b) => b.id === bookId);
-    setState((prev) => ({
-      ...prev,
-      books: prev.books.filter((b) => b.id !== bookId),
-      copies: prev.copies.filter((c) => c.bookId !== bookId),
-      activities: [
-        makeActivity(
-          'CATALOGUE_EDIT',
-          `Removed "${target?.title || `Book #${bookId}`}" from catalogue`
-        ),
-        ...prev.activities,
-      ].slice(0, 50),
-    }));
+    setState((prev) => {
+      const removedAccessions = (prev.accessionRecords || []).filter(
+        (r) => r.bookId === bookId
+      );
+      const retiredSet = getRetiredAccessionSet(prev);
+      let nextSeqLast = prev.accessionSequenceLast || 0;
+      for (const rec of removedAccessions) {
+        retiredSet.add(rec.accessionNumber);
+        if (rec.accessionNumber > nextSeqLast) {
+          nextSeqLast = rec.accessionNumber;
+        }
+      }
+      return {
+        ...prev,
+        books: prev.books.filter((b) => b.id !== bookId),
+        copies: prev.copies.filter((c) => c.bookId !== bookId),
+        accessionRecords: (prev.accessionRecords || []).filter((r) => r.bookId !== bookId),
+        accessionSequenceLast: nextSeqLast,
+        retiredAccessionNumbers: Array.from(retiredSet).sort((a, b) => a - b),
+        activities: [
+          makeActivity(
+            'CATALOGUE_EDIT',
+            `Removed "${target?.title || `Book #${bookId}`}" from catalogue`
+          ),
+          ...prev.activities,
+        ].slice(0, 50),
+      };
+    });
 
     if (selectedBookId === bookId) {
       setSelectedBookId(null);
@@ -946,6 +1130,17 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
       if (duplicateAcc) {
         notify('error', `Accession number "${cleanAcc}" is already assigned to another copy.`);
         return;
+      }
+      const parsedNum = parsePositiveAccessionInt(cleanAcc);
+      if (parsedNum !== null) {
+        if (getActiveNumericAccessionSet(state).has(parsedNum)) {
+          notify('error', `Accession number ${parsedNum} is already registered in the Library Accession List.`);
+          return;
+        }
+        if (getRetiredAccessionSet(state).has(parsedNum)) {
+          notify('error', `Accession number ${parsedNum} belonged to a deleted accession record and cannot be reused.`);
+          return;
+        }
       }
     }
 
@@ -1262,6 +1457,9 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
         ...prev.activities,
       ].slice(0, 50),
     }));
+    if (currentActor) {
+      void syncStudentCloud(student, currentActor);
+    }
     notify('success', `Registered ${student.name} (${student.id}).`);
     return student;
   };
@@ -1336,10 +1534,18 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
       isDemo: false,
     };
 
+    const nowIso = new Date().toISOString();
     setState((prev) => ({
       ...prev,
       copies: prev.copies.map((c) =>
         c.id === chosenCopy.id ? { ...c, status: 'Issued' } : c
+      ),
+      accessionRecords: (prev.accessionRecords || []).map((rec) =>
+        rec.copyId === chosenCopy.id ||
+        (chosenCopy.accessionNumber.trim() !== '' &&
+          String(rec.accessionNumber) === chosenCopy.accessionNumber.trim())
+          ? { ...rec, status: 'Issued', updatedAt: nowIso }
+          : rec
       ),
       transactions: [newTx, ...prev.transactions],
       activities: [
@@ -1352,6 +1558,15 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
         ...prev.activities,
       ].slice(0, 50),
     }));
+
+    if (currentActor) {
+      void syncIssueBookCloud(newTx, chosenCopy, currentActor).catch((err) => {
+        notify(
+          'error',
+          `Issued locally, but cloud sync failed: ${err instanceof Error ? err.message : String(err)}`
+        );
+      });
+    }
 
     notify('success', `Issued "${book.title}" to ${student.name}.`);
     return true;
@@ -1366,11 +1581,21 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
     const book = state.books.find((b) => b.id === tx.bookId);
     const student = state.students.find((s) => s.id === tx.studentId);
+    const returnedCopy = state.copies.find((c) => c.id === tx.copyId);
+    const nowIso = new Date().toISOString();
 
     setState((prev) => ({
       ...prev,
       copies: prev.copies.map((c) =>
         c.id === tx.copyId ? { ...c, status: 'Available' } : c
+      ),
+      accessionRecords: (prev.accessionRecords || []).map((rec) =>
+        rec.copyId === tx.copyId ||
+        (returnedCopy &&
+          returnedCopy.accessionNumber.trim() !== '' &&
+          String(rec.accessionNumber) === returnedCopy.accessionNumber.trim())
+          ? { ...rec, status: 'Available', updatedAt: nowIso }
+          : rec
       ),
       transactions: prev.transactions.map((t) =>
         t.id === transactionId
@@ -1387,6 +1612,17 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
         ...prev.activities,
       ].slice(0, 50),
     }));
+
+    if (currentActor) {
+      void syncReturnBookCloud(tx, returnDate || todayIso(), returnedCopy, currentActor).catch(
+        (err) => {
+          notify(
+            'error',
+            `Returned locally, but cloud sync failed: ${err instanceof Error ? err.message : String(err)}`
+          );
+        }
+      );
+    }
 
     notify('success', `Marked "${book?.title || 'book'}" as returned.`);
     return true;
@@ -1420,6 +1656,9 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
       ].slice(0, 50),
     }));
 
+    if (currentActor) {
+      void syncExchangeCloud(newReq, currentActor);
+    }
     notify('success', `${payload.type} request submitted for librarian review.`);
     return newReq;
   };
@@ -1432,18 +1671,16 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const target = state.exchanges.find((e) => e.id === exchangeId);
     if (!target) return;
 
+    const updatedEx: ExchangeRequest = {
+      ...target,
+      status,
+      reviewedAt: todayIso(),
+      librarianNote: librarianNote !== undefined ? librarianNote : target.librarianNote,
+    };
+
     setState((prev) => ({
       ...prev,
-      exchanges: prev.exchanges.map((e) =>
-        e.id === exchangeId
-          ? {
-              ...e,
-              status,
-              reviewedAt: todayIso(),
-              librarianNote: librarianNote !== undefined ? librarianNote : e.librarianNote,
-            }
-          : e
-      ),
+      exchanges: prev.exchanges.map((e) => (e.id === exchangeId ? updatedEx : e)),
       activities: [
         makeActivity(
           'EXCHANGE_UPDATE',
@@ -1453,14 +1690,470 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
       ].slice(0, 50),
     }));
 
+    if (currentActor) {
+      void syncExchangeCloud(updatedEx, currentActor);
+    }
     notify('success', `Exchange request marked as ${status}.`);
+  };
+
+  const runDuplicateScan = (): number => {
+    const detection = detectDuplicateCandidates(state.books, state.duplicateReviewPairs || []);
+    const allFound = [
+      ...detection.confirmedSecondCopyPairs,
+      ...detection.uncertainReviewPairs,
+    ];
+    const existingIds = new Set((state.duplicateReviewPairs || []).map((p) => p.id));
+    const newlyFound = allFound.filter((p) => !existingIds.has(p.id));
+
+    if (newlyFound.length === 0) {
+      const pendingCount = (state.duplicateReviewPairs || []).filter(
+        isDuplicatePairPendingVerification
+      ).length;
+      notify(
+        'info',
+        pendingCount > 0
+          ? `No new duplicates detected (${pendingCount} pairs Awaiting Physical Verification).`
+          : 'No new duplicate records detected across the catalogue.'
+      );
+      return 0;
+    }
+
+    const flaggedIds = new Set<number>();
+    newlyFound.forEach((p) => {
+      flaggedIds.add(p.primaryBookId);
+      flaggedIds.add(p.candidateBookId);
+    });
+
+    setState((prev) => ({
+      ...prev,
+      books: prev.books.map((b) =>
+        flaggedIds.has(b.id)
+          ? {
+              ...b,
+              needsDuplicateReview: true,
+              verificationStatus: 'Potential Duplicate – Manual Review',
+            }
+          : b
+      ),
+      duplicateReviewPairs: [...newlyFound, ...(prev.duplicateReviewPairs || [])],
+      activities: [
+        makeActivity(
+          'DUPLICATE_AUDIT',
+          `Duplicate scan detected ${newlyFound.length} new candidate pair${
+            newlyFound.length === 1 ? '' : 's'
+          } for manual review.`
+        ),
+        ...prev.activities,
+      ].slice(0, 50),
+    }));
+
+    notify(
+      'info',
+      `Detected ${newlyFound.length} new potential duplicate pair${
+        newlyFound.length === 1 ? '' : 's'
+      } for review.`
+    );
+    return newlyFound.length;
+  };
+
+  const approveDuplicateMerge = (params: {
+    masterBookId: number;
+    duplicateBookId: number;
+    mergeMode: 'consolidate-physical-copy' | 'remove-redundant';
+    reason: string;
+    pairId?: string;
+  }): boolean => {
+    const res = mergeDuplicateBooksInState(state, params);
+    if (res.error) {
+      notify('error', res.error);
+      return false;
+    }
+    setState(res.nextState);
+    if (selectedBookId === params.duplicateBookId) {
+      setSelectedBookId(params.masterBookId);
+    }
+    notify(
+      'success',
+      `Backup ${res.backupSummary?.id || 'created'} saved; merged #${params.duplicateBookId} into Master #${params.masterBookId}.`
+    );
+    return true;
+  };
+
+  const rejectDuplicatePair = (pairId: string, resolutionNote?: string) => {
+    setState((prev) => rejectDuplicatePairInState(prev, pairId, resolutionNote));
+    notify('success', 'Kept both records separately and recorded audit decision.');
+  };
+
+  const createBackupNow = (reason = 'Manual librarian safety backup') => {
+    const { summary, updatedSummaries } = createRecoverableBackup(state, reason);
+    setState((prev) => ({
+      ...prev,
+      backupSummaries: updatedSummaries,
+      duplicateAuditLogs: [
+        {
+          id: `DUP-BKP-${Date.now()}`,
+          timestamp: summary.createdAt,
+          action: 'Backup Created',
+          masterBookId: 0,
+          masterBookTitle: 'Full Catalogue Snapshot',
+          preservedPhysicalCopies: state.copies.length,
+          updatedTransactionsCount: 0,
+          backupId: summary.id,
+          details: `Manual backup ${summary.id} saved (${summary.bookCount} records, ${summary.copyCount} physical copies).`,
+        },
+        ...(prev.duplicateAuditLogs || []),
+      ],
+      activities: [
+        makeActivity(
+          'DUPLICATE_AUDIT',
+          `Created recoverable library backup ${summary.id} (${summary.bookCount} books)`
+        ),
+        ...prev.activities,
+      ].slice(0, 50),
+    }));
+    notify('success', `Recoverable backup ${summary.id} created.`);
+  };
+
+  const restoreBackupSnapshot = (backupId: string): boolean => {
+    const restored = restoreStateFromBackup(backupId);
+    if (!restored) {
+      notify('error', 'Backup snapshot could not be found in browser storage.');
+      return false;
+    }
+    setState(restored);
+    setSelectedBookId(restored.books[0]?.id ?? null);
+    notify('success', `Restored catalogue snapshot ${backupId}.`);
+    return true;
+  };
+
+  const getNextAccessionNo = (): number => {
+    const localNext = getNextAccessionNumber(state);
+    const cloudNext = (cloudCounters?.accessionSequenceLast ?? 0) + 1;
+    return Math.max(localNext, cloudNext);
+  };
+
+  const addAccessionRecord = (
+    payload: CreateAccessionPayload
+  ): { ok: boolean; error?: string; record?: AccessionRecord } => {
+    const res = createAccessionRecordInState(state, payload);
+    if (!res.ok) {
+      notify('error', res.error || 'Could not register accession record.');
+      return { ok: false, error: res.error };
+    }
+    setState(res.nextState);
+    notify(
+      'success',
+      `Registered Accession No. ${res.record?.accessionNumber}: "${res.record?.bookTitle}".`
+    );
+    return { ok: true, record: res.record };
+  };
+
+  const addAccessionRecordAsync = async (
+    payload: CreateAccessionPayload & {
+      bookTitleKannada?: string;
+      authorNameKannada?: string;
+    }
+  ): Promise<CloudAccessionMutationResult> => {
+    if (!currentActor) {
+      const msg = 'Sign in with an authorized Librarian or Admin account to add accession records.';
+      notify('error', msg);
+      return { ok: false, error: msg };
+    }
+    const res = await createAccessionRecordCloud(payload, currentActor);
+    if (!res.ok) {
+      notify('error', res.error || 'Could not save accession record to shared database.');
+      return res;
+    }
+    // Mirror cleanly into local backup state
+    if (res.record) {
+      setState((prev) => {
+        const exists = (prev.accessionRecords || []).some(
+          (r) => r.accessionNumber === res.record!.accessionNumber
+        );
+        return {
+          ...prev,
+          accessionRecords: exists
+            ? prev.accessionRecords
+            : [...(prev.accessionRecords || []), res.record!],
+          accessionSequenceLast: Math.max(
+            prev.accessionSequenceLast || 0,
+            res.record!.accessionNumber
+          ),
+        };
+      });
+      notify(
+        'success',
+        `Saved Accession No. ${res.record.accessionNumber} ("${res.record.bookTitle}") to shared database.`
+      );
+    }
+    return res;
+  };
+
+  const updateAccessionRecord = (
+    recordId: string,
+    payload: UpdateAccessionPayload
+  ): { ok: boolean; error?: string } => {
+    const modifiedBy = currentActor?.displayName || (isDemoAdmin ? 'Librarian / Admin' : 'Library Desk');
+    const res = updateAccessionRecordInState(state, recordId, payload, modifiedBy);
+    if (!res.ok) {
+      notify('error', res.error || 'Could not update accession record.');
+      return { ok: false, error: res.error };
+    }
+    setState(res.nextState);
+    notify(
+      'success',
+      `Updated Accession No. ${res.record?.accessionNumber} ("${res.record?.bookTitle}").`
+    );
+    return { ok: true };
+  };
+
+  const updateAccessionRecordAsync = async (
+    recordId: string,
+    accessionNumber: number,
+    payload: UpdateAccessionPayload & {
+      bookTitleKannada?: string;
+      authorNameKannada?: string;
+    },
+    expectedVersion: number,
+    forceOverwrite = false
+  ): Promise<CloudAccessionMutationResult> => {
+    if (!currentActor) {
+      const msg = 'Sign in with an authorized Librarian or Admin account to edit accession records.';
+      notify('error', msg);
+      return { ok: false, error: msg };
+    }
+    const res = await updateAccessionRecordCloud(
+      accessionNumber,
+      payload,
+      expectedVersion,
+      currentActor,
+      forceOverwrite
+    );
+    if (!res.ok) {
+      if (!res.conflict) {
+        notify('error', res.error || 'Could not update accession record.');
+      }
+      return res;
+    }
+    if (res.record) {
+      setState((prev) => ({
+        ...prev,
+        accessionRecords: (prev.accessionRecords || []).map((r) =>
+          r.id === recordId || r.accessionNumber === accessionNumber ? res.record! : r
+        ),
+      }));
+      notify(
+        'success',
+        `Saved Accession No. ${accessionNumber} (v${res.record.version}) to shared database.`
+      );
+    }
+    return res;
+  };
+
+  const deleteAccessionRecord = (recordId: string): boolean => {
+    const res = deleteAccessionRecordInState(state, recordId);
+    if (!res.ok) {
+      notify('error', res.error || 'Could not delete accession record.');
+      return false;
+    }
+    setState(res.nextState);
+    notify(
+      'success',
+      `Deleted Accession No. ${res.record?.accessionNumber}. Its number is permanently retired and will not be reused.`
+    );
+    return true;
+  };
+
+  const deleteAccessionRecordAsync = async (
+    recordId: string,
+    accessionNumber: number
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!currentActor) {
+      const msg = 'Sign in with an authorized Librarian or Admin account to delete records.';
+      notify('error', msg);
+      return { ok: false, error: msg };
+    }
+    const res = await deleteAccessionRecordCloud(accessionNumber, currentActor);
+    if (!res.ok) {
+      notify('error', res.error || 'Could not delete accession record.');
+      return res;
+    }
+    setState((prev) => ({
+      ...prev,
+      accessionRecords: (prev.accessionRecords || []).filter(
+        (r) => r.id !== recordId && r.accessionNumber !== accessionNumber
+      ),
+      retiredAccessionNumbers: Array.from(
+        new Set([...(prev.retiredAccessionNumbers || []), accessionNumber])
+      ).sort((a, b) => a - b),
+    }));
+    notify(
+      'success',
+      `Deleted Accession No. ${accessionNumber} in shared database. Number is permanently retired.`
+    );
+    return { ok: true };
+  };
+
+  const importAccessionRecords = (
+    rows: CreateAccessionPayload[],
+    fileName: string
+  ): {
+    importedCount: number;
+    linkedExistingTitlesCount: number;
+    createdNewTitlesCount: number;
+  } => {
+    const res = bulkImportAccessionRecordsInState(state, rows, fileName);
+    setState(res.nextState);
+    notify(
+      'success',
+      `Imported ${res.importedCount} accession ${
+        res.importedCount === 1 ? 'record' : 'records'
+      } from "${fileName}".`
+    );
+    return {
+      importedCount: res.importedCount,
+      linkedExistingTitlesCount: res.linkedExistingTitlesCount,
+      createdNewTitlesCount: res.createdNewTitlesCount,
+    };
+  };
+
+  const importAccessionRecordsBatchedAsync = async (
+    rows: Array<{
+      rowNumber: number;
+      payload: CreateAccessionPayload & {
+        bookTitleKannada?: string;
+        authorNameKannada?: string;
+      };
+    }>,
+    fileName: string,
+    onProgress?: (done: number, total: number) => void
+  ): Promise<BatchedImportResult> => {
+    if (!currentActor) {
+      notify('error', 'Sign in with an authorized Librarian or Admin account to import records.');
+      return {
+        importedCount: 0,
+        skippedCount: rows.length,
+        errors: rows.map((r) => ({
+          rowNumber: r.rowNumber,
+          accessionNumber: r.payload.customAccessionNumber,
+          bookTitle: r.payload.bookTitle,
+          reason: 'Unauthorized: Librarian or Admin sign-in required.',
+        })),
+      };
+    }
+    const res = await bulkImportAccessionRecordsCloud(rows, fileName, currentActor, onProgress);
+    if (res.importedCount > 0) {
+      notify(
+        'success',
+        `Imported ${res.importedCount} records to shared cloud database (${res.skippedCount} skipped).`
+      );
+    } else if (res.skippedCount > 0) {
+      notify('error', `Import finished with 0 added and ${res.skippedCount} skipped rows.`);
+    }
+    return res;
+  };
+
+  const saveBookDetailsCloudAsync = async (
+    bookId: number,
+    payload: EditBookDetailsPayload
+  ): Promise<CloudBookMutationResult> => {
+    const target = state.books.find((b) => b.id === bookId);
+    if (!target) return { ok: false, error: 'Book record not found.' };
+
+    const cleanTitle = payload.title.trim();
+    if (!cleanTitle) return { ok: false, error: 'Book title cannot be empty.' };
+    const ddcCheck = validateDdcNumber(payload.ddc.trim());
+    if (!ddcCheck.valid) return { ok: false, error: ddcCheck.error };
+
+    if (!currentActor) {
+      const localRes = editBookDetails(bookId, payload);
+      return localRes.ok ? { ok: true, book: target } : { ok: false, error: localRes.error };
+    }
+
+    const updatedBook: BookTitle = {
+      ...target,
+      title: cleanTitle,
+      titleKannada: payload.titleKannada?.trim() || undefined,
+      author: payload.author.trim(),
+      authorKannada: payload.authorKannada?.trim() || undefined,
+      coAuthors: payload.coAuthors.trim() || undefined,
+      editor: payload.editor.trim() || undefined,
+      illustrator: payload.illustrator.trim() || undefined,
+      translator: payload.translator.trim() || undefined,
+      ddc: payload.ddc.trim(),
+      category: payload.category,
+      language: payload.language,
+      publisher: payload.publisher.trim() || undefined,
+      series: payload.series.trim() || undefined,
+      isbn: payload.isbn.trim() || undefined,
+      edition: payload.edition.trim() || undefined,
+      publicationYear: payload.publicationYear.trim() || undefined,
+      volumeNumber: payload.volumeNumber.trim() || undefined,
+      setName: payload.setName.trim() || undefined,
+      localShelfLabel: payload.localShelfLabel.trim() || undefined,
+      verificationStatus: payload.verificationStatus,
+      authorVerificationStatus: payload.authorVerificationStatus,
+      ddcVerificationStatus: payload.ddcVerificationStatus,
+      researchNotes: payload.researchNotes?.trim() || undefined,
+      notes: payload.notes?.trim() || undefined,
+    };
+
+    const diffs: Array<{ fieldChanged: string; previousValue: string; newValue: string }> = [];
+    const track = (field: string, a: string | undefined, b: string | undefined) => {
+      if ((a || '') !== (b || '')) {
+        diffs.push({ fieldChanged: field, previousValue: a || 'Not available', newValue: b || 'Not available' });
+      }
+    };
+    track('Book Title', target.title, updatedBook.title);
+    track('Kannada Title', target.titleKannada, updatedBook.titleKannada);
+    track('Author Name', target.author, updatedBook.author);
+    track('Kannada Author', target.authorKannada, updatedBook.authorKannada);
+    track('DDC Number', target.ddc, updatedBook.ddc);
+    track('Category', target.category, updatedBook.category);
+    track('Publisher', target.publisher, updatedBook.publisher);
+
+    const cloudRes = await upsertCatalogueBookCloud(
+      updatedBook,
+      payload.expectedVersion ?? target.version ?? 1,
+      diffs,
+      currentActor,
+      Boolean(payload.forceOverwrite)
+    );
+
+    if (!cloudRes.ok) {
+      if (!cloudRes.conflict) {
+        notify('error', cloudRes.error || 'Failed to save book changes to cloud.');
+      }
+      return cloudRes;
+    }
+
+    // Also run existing local state update to keep local cache & copies synced
+    editBookDetails(bookId, payload);
+    if (cloudRes.book) {
+      setState((prev) => ({
+        ...prev,
+        books: prev.books.map((b) =>
+          b.id === bookId
+            ? {
+                ...b,
+                titleKannada: cloudRes.book!.titleKannada,
+                authorKannada: cloudRes.book!.authorKannada,
+                version: cloudRes.book!.version,
+                updatedByName: cloudRes.book!.updatedByName,
+                updatedAt: cloudRes.book!.updatedAt,
+              }
+            : b
+        ),
+      }));
+    }
+    return cloudRes;
   };
 
   const clearAllData = () => {
     markAllCatalogueMigrationsCompleted();
     setState(createEmptyLibraryState());
     setSelectedBookId(null);
-    notify('info', 'All catalogue data cleared.');
+    notify('info', 'All local browser catalogue data cleared (shared cloud data is untouched).');
   };
 
   const restoreDemoData = () => {
@@ -1511,6 +2204,24 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
         returnBook,
         submitExchangeRequest,
         updateExchangeStatus,
+        runDuplicateScan,
+        approveDuplicateMerge,
+        rejectDuplicatePair,
+        createBackupNow,
+        restoreBackupSnapshot,
+        cloudCounters,
+        cloudConnected,
+        refreshCloudState,
+        getNextAccessionNo,
+        addAccessionRecord,
+        addAccessionRecordAsync,
+        updateAccessionRecord,
+        updateAccessionRecordAsync,
+        deleteAccessionRecord,
+        deleteAccessionRecordAsync,
+        importAccessionRecords,
+        importAccessionRecordsBatchedAsync,
+        saveBookDetailsCloudAsync,
         clearAllData,
         restoreDemoData,
       }}

@@ -1,0 +1,700 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 3: Global Hardened Primitives
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidNumericId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 12 && id.matches('^[1-9][0-9]*$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email == 'shrirakshashenoy1927@gmail.com';
+    }
+
+    function hasStaffProfile() {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/staffUsers/$(request.auth.uid));
+    }
+
+    function getStaffRole() {
+      return get(/databases/$(database)/documents/staffUsers/$(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (hasStaffProfile() && getStaffRole().active == true && getStaffRole().role == 'admin');
+    }
+
+    function isStaff() {
+      return isBootstrappedAdmin()
+        || (hasStaffProfile()
+            && getStaffRole().active == true
+            && (getStaffRole().role == 'admin' || getStaffRole().role == 'librarian'));
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptInt(data, key) {
+      return !(key in data) || data[key] is int;
+    }
+
+    function isOptBool(data, key) {
+      return !(key in data) || data[key] is bool;
+    }
+
+    function isValidSearchTokens(tokens) {
+      return tokens is list
+        && tokens.size() <= 40
+        && (tokens.size() == 0 || (tokens[0] is string && tokens[0].size() <= 120));
+    }
+
+    // -------------------------------------------------------------------------
+    // Pillar 2: Entity Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidStaffUser(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'active', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['admin', 'librarian', 'viewer']
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStaffUserPrivate(data) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLibraryCounters(data) {
+      return data.keys().hasAll(['visibility', 'accessionSequenceLast', 'nextBookId', 'updatedByUid', 'updatedByName', 'updatedAt'])
+        && data.keys().hasOnly([
+          'visibility', 'accessionSequenceLast', 'nextBookId', 'totalBooks',
+          'totalAccessions', 'totalAvailableAccessions', 'totalIssuedAccessions',
+          'retiredCount', 'migrationCompletedAt', 'migrationVersion',
+          'updatedByUid', 'updatedByName', 'updatedAt'
+        ])
+        && data.visibility == 'library'
+        && data.accessionSequenceLast is int && data.accessionSequenceLast >= 0
+        && data.nextBookId is int && data.nextBookId >= 1
+        && isOptInt(data, 'totalBooks')
+        && isOptInt(data, 'totalAccessions')
+        && isOptInt(data, 'totalAvailableAccessions')
+        && isOptInt(data, 'totalIssuedAccessions')
+        && isOptInt(data, 'retiredCount')
+        && isOptString(data, 'migrationCompletedAt', 64)
+        && isOptString(data, 'migrationVersion', 64)
+        && data.updatedByUid == request.auth.uid
+        && data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 120
+        && data.updatedAt == request.time;
+    }
+
+    function isValidCatalogueBook(data) {
+      return data.keys().hasAll([
+          'id', 'title', 'titleLower', 'author', 'authorLower', 'ddc',
+          'category', 'language', 'copyCountVerified', 'verificationStatus',
+          'searchTokens', 'visibility', 'version',
+          'createdByUid', 'createdByName', 'updatedByUid', 'updatedByName',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'bookNumber', 'title', 'titleLower', 'titleKannada',
+          'author', 'authorLower', 'authorKannada', 'coAuthors', 'editor',
+          'illustrator', 'translator', 'ddc', 'category', 'language',
+          'publisher', 'series', 'isbn', 'edition', 'publicationYear',
+          'volumeNumber', 'volumeSubtitle', 'setName', 'localShelfLabel',
+          'sourceSection', 'sourceEntriesCount', 'copyCountVerified',
+          'copyVerificationNote', 'verificationStatus', 'authorVerificationStatus',
+          'ddcVerificationStatus', 'needsDuplicateReview', 'notes', 'researchNotes',
+          'addedAt', 'searchTokens', 'visibility', 'version',
+          'createdByUid', 'createdByName', 'updatedByUid', 'updatedByName',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id is int && data.id >= 1
+        && isOptInt(data, 'bookNumber')
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 300
+        && data.titleLower is string && data.titleLower.size() >= 1 && data.titleLower.size() <= 300
+        && isOptString(data, 'titleKannada', 300)
+        && data.author is string && data.author.size() <= 240
+        && data.authorLower is string && data.authorLower.size() <= 240
+        && isOptString(data, 'authorKannada', 240)
+        && isOptString(data, 'coAuthors', 240)
+        && isOptString(data, 'editor', 200)
+        && isOptString(data, 'illustrator', 200)
+        && isOptString(data, 'translator', 200)
+        && data.ddc is string && data.ddc.size() <= 40
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.language in ['English', 'Kannada', 'Multilingual']
+        && isOptString(data, 'publisher', 200)
+        && isOptString(data, 'series', 200)
+        && isOptString(data, 'isbn', 40)
+        && isOptString(data, 'edition', 80)
+        && isOptString(data, 'publicationYear', 32)
+        && isOptString(data, 'volumeNumber', 40)
+        && isOptString(data, 'volumeSubtitle', 200)
+        && isOptString(data, 'setName', 200)
+        && isOptString(data, 'localShelfLabel', 120)
+        && isOptString(data, 'sourceSection', 120)
+        && isOptInt(data, 'sourceEntriesCount')
+        && data.copyCountVerified is bool
+        && isOptString(data, 'copyVerificationNote', 240)
+        && data.verificationStatus is string && data.verificationStatus.size() >= 1 && data.verificationStatus.size() <= 80
+        && isOptString(data, 'authorVerificationStatus', 60)
+        && isOptString(data, 'ddcVerificationStatus', 60)
+        && isOptBool(data, 'needsDuplicateReview')
+        && isOptString(data, 'notes', 1000)
+        && isOptString(data, 'researchNotes', 1000)
+        && isOptString(data, 'addedAt', 40)
+        && isValidSearchTokens(data.searchTokens)
+        && data.visibility == 'library'
+        && data.version is int && data.version >= 1
+        && isValidId(data.createdByUid)
+        && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120
+        && data.updatedByUid == request.auth.uid
+        && data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPhysicalCopy(data) {
+      return data.keys().hasAll([
+          'id', 'bookId', 'accessionNumber', 'condition', 'status',
+          'visibility', 'version', 'updatedByUid', 'updatedByName',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'bookId', 'accessionNumber', 'condition', 'status',
+          'sourceNote', 'visibility', 'version', 'updatedByUid',
+          'updatedByName', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.bookId is int && data.bookId >= 1
+        && data.accessionNumber is string && data.accessionNumber.size() <= 64
+        && data.condition in ['Good', 'Fair', 'Worn', 'Unverified']
+        && data.status in ['Available', 'Issued', 'Missing / Repair', 'Unverified']
+        && isOptString(data, 'sourceNote', 240)
+        && data.visibility == 'library'
+        && data.version is int && data.version >= 1
+        && data.updatedByUid == request.auth.uid
+        && data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidAccessionRecord(data, accDocId) {
+      return data.keys().hasAll([
+          'id', 'accessionNumber', 'bookId', 'copyId', 'bookTitle', 'bookTitleLower',
+          'authorName', 'authorNameLower', 'dateOfAccession', 'condition', 'status',
+          'searchTokens', 'visibility', 'version',
+          'createdByUid', 'createdByName', 'updatedByUid', 'updatedByName',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'accessionNumber', 'bookId', 'copyId',
+          'bookTitle', 'bookTitleLower', 'bookTitleKannada',
+          'authorName', 'authorNameLower', 'authorNameKannada',
+          'ddc', 'category', 'publisher', 'edition', 'publicationYear',
+          'isbn', 'language', 'shelfLocation', 'dateOfAccession',
+          'condition', 'status', 'notes', 'searchTokens',
+          'visibility', 'version',
+          'createdByUid', 'createdByName', 'updatedByUid', 'updatedByName',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id == ('ACC-' + accDocId)
+        && data.accessionNumber is int && data.accessionNumber >= 1
+        && string(data.accessionNumber) == accDocId
+        && data.bookId is int && data.bookId >= 1
+        && isValidId(data.copyId)
+        && data.bookTitle is string && data.bookTitle.size() >= 1 && data.bookTitle.size() <= 300
+        && data.bookTitleLower is string && data.bookTitleLower.size() >= 1 && data.bookTitleLower.size() <= 300
+        && isOptString(data, 'bookTitleKannada', 300)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 240
+        && data.authorNameLower is string && data.authorNameLower.size() >= 1 && data.authorNameLower.size() <= 240
+        && isOptString(data, 'authorNameKannada', 240)
+        && isOptString(data, 'ddc', 40)
+        && isOptString(data, 'category', 80)
+        && isOptString(data, 'publisher', 200)
+        && isOptString(data, 'edition', 80)
+        && isOptString(data, 'publicationYear', 32)
+        && isOptString(data, 'isbn', 40)
+        && (!('language' in data) || data.language in ['English', 'Kannada', 'Multilingual'])
+        && isOptString(data, 'shelfLocation', 120)
+        && data.dateOfAccession is string && data.dateOfAccession.size() >= 4 && data.dateOfAccession.size() <= 32
+        && data.condition in ['New', 'Good', 'Damaged']
+        && data.status in ['Available', 'Issued', 'Under Maintenance', 'Lost']
+        && isOptString(data, 'notes', 1000)
+        && isValidSearchTokens(data.searchTokens)
+        && data.visibility == 'library'
+        && data.version is int && data.version >= 1
+        && isValidId(data.createdByUid)
+        && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120
+        && data.updatedByUid == request.auth.uid
+        && data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidRetiredAccession(data, accDocId) {
+      return data.keys().hasAll([
+          'accessionNumber', 'previousTitle', 'retiredByUid', 'retiredByName',
+          'visibility', 'retiredAt'
+        ])
+        && data.keys().hasOnly([
+          'accessionNumber', 'previousTitle', 'retiredByUid', 'retiredByName',
+          'visibility', 'retiredAt'
+        ])
+        && data.accessionNumber is int && data.accessionNumber >= 1
+        && string(data.accessionNumber) == accDocId
+        && data.previousTitle is string && data.previousTitle.size() >= 1 && data.previousTitle.size() <= 300
+        && data.retiredByUid == request.auth.uid
+        && data.retiredByName is string && data.retiredByName.size() >= 1 && data.retiredByName.size() <= 120
+        && data.visibility == 'library'
+        && data.retiredAt == request.time;
+    }
+
+    function isValidStudent(data, studentId) {
+      return data.keys().hasAll([
+          'id', 'name', 'grade', 'registeredAt', 'visibility',
+          'createdByUid', 'updatedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'grade', 'contact', 'registeredAt', 'visibility',
+          'createdByUid', 'updatedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.id == studentId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.grade is string && data.grade.size() >= 1 && data.grade.size() <= 60
+        && isOptString(data, 'contact', 120)
+        && data.registeredAt is string && data.registeredAt.size() >= 4 && data.registeredAt.size() <= 32
+        && data.visibility == 'staff'
+        && isValidId(data.createdByUid)
+        && data.updatedByUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidTransaction(data, txId) {
+      return data.keys().hasAll([
+          'id', 'bookId', 'copyId', 'studentId', 'issueDate', 'dueDate',
+          'status', 'visibility', 'createdByUid', 'updatedByUid',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'bookId', 'copyId', 'studentId', 'issueDate', 'dueDate',
+          'returnDate', 'status', 'notes', 'visibility',
+          'createdByUid', 'updatedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.id == txId
+        && data.bookId is int && data.bookId >= 1
+        && isValidId(data.copyId)
+        && isValidId(data.studentId)
+        && data.issueDate is string && data.issueDate.size() >= 4 && data.issueDate.size() <= 32
+        && data.dueDate is string && data.dueDate.size() >= 4 && data.dueDate.size() <= 32
+        && isOptString(data, 'returnDate', 32)
+        && data.status in ['Issued', 'Returned']
+        && isOptString(data, 'notes', 500)
+        && data.visibility == 'staff'
+        && isValidId(data.createdByUid)
+        && data.updatedByUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidExchange(data, exchangeId) {
+      return data.keys().hasAll([
+          'id', 'type', 'bookTitle', 'category', 'contributorName',
+          'contributorGrade', 'condition', 'status', 'submittedAt',
+          'submittedByUid', 'visibility', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'type', 'bookTitle', 'author', 'category', 'offeredInReturn',
+          'contributorName', 'contributorGrade', 'condition', 'status',
+          'submittedAt', 'reviewedAt', 'librarianNote', 'submittedByUid',
+          'visibility', 'createdAt', 'updatedAt'
+        ])
+        && data.id == exchangeId
+        && data.type in ['Exchange', 'Donation']
+        && data.bookTitle is string && data.bookTitle.size() >= 1 && data.bookTitle.size() <= 240
+        && isOptString(data, 'author', 200)
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && isOptString(data, 'offeredInReturn', 240)
+        && data.contributorName is string && data.contributorName.size() >= 1 && data.contributorName.size() <= 120
+        && data.contributorGrade is string && data.contributorGrade.size() >= 1 && data.contributorGrade.size() <= 60
+        && data.condition in ['Like New', 'Good', 'Fair', 'Worn']
+        && data.status in ['Pending', 'Approved', 'Rejected', 'Completed']
+        && data.submittedAt is string && data.submittedAt.size() >= 4 && data.submittedAt.size() <= 32
+        && isOptString(data, 'reviewedAt', 32)
+        && isOptString(data, 'librarianNote', 500)
+        && isValidId(data.submittedByUid)
+        && data.visibility == 'library'
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidEditHistory(data, entryId) {
+      return data.keys().hasAll([
+          'id', 'scope', 'recordId', 'bookTitle', 'fieldChanged',
+          'previousValue', 'newValue', 'modifiedByUid', 'modifiedByName',
+          'visibility', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'scope', 'recordId', 'bookId', 'accessionNumber', 'bookTitle',
+          'fieldChanged', 'previousValue', 'newValue', 'changeSource',
+          'modifiedByUid', 'modifiedByName', 'visibility', 'createdAt'
+        ])
+        && data.id == entryId
+        && data.scope in ['catalogue', 'accession']
+        && data.recordId is string && data.recordId.size() >= 1 && data.recordId.size() <= 128
+        && isOptInt(data, 'bookId')
+        && isOptInt(data, 'accessionNumber')
+        && data.bookTitle is string && data.bookTitle.size() <= 300
+        && data.fieldChanged is string && data.fieldChanged.size() >= 1 && data.fieldChanged.size() <= 120
+        && data.previousValue is string && data.previousValue.size() <= 500
+        && data.newValue is string && data.newValue.size() <= 500
+        && isOptString(data, 'changeSource', 60)
+        && data.modifiedByUid == request.auth.uid
+        && data.modifiedByName is string && data.modifiedByName.size() >= 1 && data.modifiedByName.size() <= 120
+        && data.visibility == 'staff'
+        && data.createdAt == request.time;
+    }
+
+    function isValidActivity(data, activityId) {
+      return data.keys().hasAll([
+          'id', 'type', 'description', 'actorUid', 'actorName', 'visibility', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'type', 'description', 'actorUid', 'actorName', 'visibility', 'createdAt'
+        ])
+        && data.id == activityId
+        && data.type is string && data.type.size() >= 1 && data.type.size() <= 60
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 500
+        && data.actorUid == request.auth.uid
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120
+        && data.visibility == 'staff'
+        && data.createdAt == request.time;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+
+    // 1. Staff Users (Non-PII directory) + Split Private PII Subcollection
+    match /staffUsers/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin() && resource.data.uid is string;
+
+      // Users can register their own initial profile ONLY as 'viewer' (or bootstrapped admin as 'admin').
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidStaffUser(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (request.auth.uid == userId && incoming().role == 'viewer' && incoming().active == true)
+          || (request.auth.uid == userId && isBootstrappedAdmin() && incoming().role == 'admin' && incoming().active == true)
+          || isAdmin()
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidStaffUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Admin can manage roles & active flags
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'active', 'updatedAt']))
+          // Tier 2: Owner can only update their own displayName (NEVER role or active)
+          || (request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']))
+        );
+
+      allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid;
+
+      match /private/{docId} {
+        allow get: if isSignedIn() && isValidId(userId) && docId == 'info' && (request.auth.uid == userId || isAdmin());
+        allow list: if false;
+        allow create, update: if isVerifiedUser()
+          && isValidId(userId)
+          && docId == 'info'
+          && isValidStaffUserPrivate(incoming())
+          && incoming().uid == userId
+          && incoming().updatedAt == request.time
+          && (request.auth.uid == userId || isAdmin());
+        allow delete: if isAdmin() && isValidId(userId) && docId == 'info';
+      }
+    }
+
+    // 2. Atomic Library Counters & Metadata
+    match /libraryMeta/{metaId} {
+      allow get: if isValidId(metaId) && resource.data.visibility == 'library';
+      allow list: if false;
+      allow create: if isStaff() && isValidId(metaId) && isValidLibraryCounters(incoming());
+      allow update: if isStaff()
+        && isValidId(metaId)
+        && isValidLibraryCounters(incoming())
+        && incoming().accessionSequenceLast >= existing().accessionSequenceLast
+        && incoming().nextBookId >= existing().nextBookId
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'accessionSequenceLast', 'nextBookId', 'totalBooks', 'totalAccessions',
+          'totalAvailableAccessions', 'totalIssuedAccessions', 'retiredCount',
+          'migrationCompletedAt', 'migrationVersion', 'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 3. Shared School Catalogue Books (5,000+ scalable, public read / staff write)
+    match /books/{bookDocId} {
+      allow get: if isValidNumericId(bookDocId) && resource.data.visibility == 'library';
+      allow list: if resource.data.visibility == 'library';
+
+      allow create: if isStaff()
+        && isValidNumericId(bookDocId)
+        && isValidCatalogueBook(incoming())
+        && string(incoming().id) == bookDocId
+        && incoming().version == 1
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if isStaff()
+        && isValidNumericId(bookDocId)
+        && isValidCatalogueBook(incoming())
+        && incoming().id == existing().id
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdByName == existing().createdByName
+        && incoming().createdAt == existing().createdAt
+        && incoming().version == existing().version + 1
+        && (
+          isAdmin()
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'bookNumber', 'title', 'titleLower', 'titleKannada',
+            'author', 'authorLower', 'authorKannada', 'coAuthors', 'editor',
+            'illustrator', 'translator', 'ddc', 'category', 'language',
+            'publisher', 'series', 'isbn', 'edition', 'publicationYear',
+            'volumeNumber', 'volumeSubtitle', 'setName', 'localShelfLabel',
+            'copyCountVerified', 'copyVerificationNote', 'verificationStatus',
+            'authorVerificationStatus', 'ddcVerificationStatus', 'needsDuplicateReview',
+            'notes', 'researchNotes', 'searchTokens', 'version',
+            'updatedByUid', 'updatedByName', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isAdmin() && isValidNumericId(bookDocId);
+    }
+
+    // 4. Physical Copies
+    match /copies/{copyId} {
+      allow get: if isValidId(copyId) && resource.data.visibility == 'library';
+      allow list: if resource.data.visibility == 'library';
+
+      allow create: if isStaff()
+        && isValidId(copyId)
+        && isValidPhysicalCopy(incoming())
+        && incoming().id == copyId
+        && incoming().createdAt == request.time;
+
+      allow update: if isStaff()
+        && isValidId(copyId)
+        && isValidPhysicalCopy(incoming())
+        && incoming().id == existing().id
+        && incoming().bookId == existing().bookId
+        && incoming().createdAt == existing().createdAt
+        && incoming().version == existing().version + 1
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'accessionNumber', 'condition', 'status', 'sourceNote',
+          'version', 'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+
+      allow delete: if isStaff() && isValidId(copyId) && existing().status != 'Issued';
+    }
+
+    // 5. Official Library Accession Register (Unique key = numeric accession number)
+    match /accessionRecords/{accDocId} {
+      allow get: if isValidNumericId(accDocId) && resource.data.visibility == 'library';
+      allow list: if resource.data.visibility == 'library';
+
+      // Prevents reusing any permanently retired accession number
+      allow create: if isStaff()
+        && isValidNumericId(accDocId)
+        && isValidAccessionRecord(incoming(), accDocId)
+        && !exists(/databases/$(database)/documents/accessionRetired/$(accDocId))
+        && incoming().version == 1
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      // Accession number is strictly immutable; optimistic concurrency requires version == existing().version + 1
+      allow update: if isStaff()
+        && isValidNumericId(accDocId)
+        && isValidAccessionRecord(incoming(), accDocId)
+        && incoming().id == existing().id
+        && incoming().accessionNumber == existing().accessionNumber
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdByName == existing().createdByName
+        && incoming().createdAt == existing().createdAt
+        && incoming().version == existing().version + 1
+        && (
+          isAdmin()
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'bookTitle', 'bookTitleLower', 'bookTitleKannada',
+            'authorName', 'authorNameLower', 'authorNameKannada',
+            'ddc', 'category', 'publisher', 'edition', 'publicationYear',
+            'isbn', 'language', 'shelfLocation', 'dateOfAccession',
+            'condition', 'status', 'notes', 'searchTokens',
+            'version', 'updatedByUid', 'updatedByName', 'updatedAt'
+          ])
+        );
+
+      // Pillar 7 Atomicity: Deletion MUST atomically create /accessionRetired/{accDocId}
+      allow delete: if isStaff()
+        && isValidNumericId(accDocId)
+        && existing().status != 'Issued'
+        && existsAfter(/databases/$(database)/documents/accessionRetired/$(accDocId));
+    }
+
+    // 6. Permanently Retired Accession Numbers (Append-only)
+    match /accessionRetired/{accDocId} {
+      allow get: if isValidNumericId(accDocId) && resource.data.visibility == 'library';
+      allow list: if isStaff() && resource.data.visibility == 'library';
+      allow create: if isStaff()
+        && isValidNumericId(accDocId)
+        && isValidRetiredAccession(incoming(), accDocId);
+      allow update, delete: if false;
+    }
+
+    // 7. Students / Members (Staff-only PII protection)
+    match /students/{studentId} {
+      allow get: if isStaff() && isValidId(studentId) && resource.data.visibility == 'staff';
+      allow list: if isStaff() && resource.data.visibility == 'staff';
+
+      allow create: if isStaff()
+        && isValidId(studentId)
+        && isValidStudent(incoming(), studentId)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if isStaff()
+        && isValidId(studentId)
+        && isValidStudent(incoming(), studentId)
+        && incoming().id == existing().id
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'grade', 'contact', 'updatedByUid', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(studentId);
+    }
+
+    // 8. Circulation Transactions (Staff-only + Terminal State Locking on 'Returned')
+    match /transactions/{txId} {
+      allow get: if isStaff() && isValidId(txId) && resource.data.visibility == 'staff';
+      allow list: if isStaff() && resource.data.visibility == 'staff';
+
+      allow create: if isStaff()
+        && isValidId(txId)
+        && isValidTransaction(incoming(), txId)
+        && (incoming().status == 'Issued' || (isAdmin() && incoming().status == 'Returned'))
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if isStaff()
+        && isValidId(txId)
+        && isValidTransaction(incoming(), txId)
+        && incoming().id == existing().id
+        && incoming().bookId == existing().bookId
+        && incoming().copyId == existing().copyId
+        && incoming().studentId == existing().studentId
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin()
+          || (existing().status == 'Issued'
+              && incoming().status == 'Returned'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'returnDate', 'notes', 'updatedByUid', 'updatedAt']))
+        );
+
+      allow delete: if isAdmin() && isValidId(txId);
+    }
+
+    // 9. Student Book Exchanges & Donations
+    match /exchanges/{exchangeId} {
+      allow get: if isValidId(exchangeId) && resource.data.visibility == 'library';
+      allow list: if resource.data.visibility == 'library';
+
+      allow create: if isVerifiedUser()
+        && isValidId(exchangeId)
+        && isValidExchange(incoming(), exchangeId)
+        && (incoming().status == 'Pending' || isAdmin())
+        && incoming().submittedByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if isStaff()
+        && isValidId(exchangeId)
+        && isValidExchange(incoming(), exchangeId)
+        && incoming().id == existing().id
+        && incoming().submittedByUid == existing().submittedByUid
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin()
+          || (existing().status != 'Completed'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedAt', 'librarianNote', 'updatedAt']))
+        );
+
+      allow delete: if isAdmin() && isValidId(exchangeId);
+    }
+
+    // 10. Immutable Edit History (Catalogue & Accession Register)
+    match /editHistory/{entryId} {
+      allow get: if isStaff() && isValidId(entryId) && resource.data.visibility == 'staff';
+      allow list: if isStaff() && resource.data.visibility == 'staff';
+      allow create: if isStaff()
+        && isValidId(entryId)
+        && isValidEditHistory(incoming(), entryId);
+      allow update, delete: if false;
+    }
+
+    // 11. Immutable Activity Feed
+    match /activities/{activityId} {
+      allow get: if isStaff() && isValidId(activityId) && resource.data.visibility == 'staff';
+      allow list: if isStaff() && resource.data.visibility == 'staff';
+      allow create: if isStaff()
+        && isValidId(activityId)
+        && isValidActivity(incoming(), activityId);
+      allow update, delete: if false;
+    }
+  }
+}

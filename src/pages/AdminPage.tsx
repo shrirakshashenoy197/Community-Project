@@ -13,7 +13,9 @@ import {
   Unlock,
   Users,
 } from 'lucide-react';
+import { CloudSyncAdminPanel } from '../components/CloudSyncAdminPanel';
 import { CsvImportModal } from '../components/CsvImportModal';
+import { DuplicateAuditPanel } from '../components/DuplicateAuditPanel';
 import { EditBookModal } from '../components/EditBookModal';
 import { useLibrary, validateDdcNumber } from '../context/LibraryContext';
 import {
@@ -168,7 +170,10 @@ export const AdminPage: React.FC = () => {
 
   return (
     <div className="space-y-8">
-      {/* Demo Admin Access Mechanism (Transparent, Non-Misleading) */}
+      {/* Shared Cloud Database Backup, Migration, Verification & Multi-User Staff Roles */}
+      <CloudSyncAdminPanel />
+
+      {/* Librarian & Local Preview Access Mechanism */}
       <section className="rounded-xl border border-[#E6E1D6] bg-white p-6">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div className="flex items-start gap-3">
@@ -183,12 +188,11 @@ export const AdminPage: React.FC = () => {
             </div>
             <div>
               <h2 className="font-serif text-lg font-bold text-[#0F2342]">
-                Librarian &amp; Admin Desk ({isDemoAdmin ? 'Demo Admin Enabled' : 'Read-Only Preview'})
+                Librarian &amp; Admin Desk ({isDemoAdmin ? 'Staff Tools Unlocked' : 'Read-Only Preview'})
               </h2>
               <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
-                Demonstration access control for school review. In this local prototype, enabling
-                Demo Admin unlocks book editing, deletion, CSV import, and category management in
-                your browser (not intended as production server authentication).
+                Sign in with an authorized Google Staff account above to sync edits across all
+                school computers. For offline/local preview, you can also toggle Demo Admin mode.
               </p>
             </div>
           </div>
@@ -216,6 +220,8 @@ export const AdminPage: React.FC = () => {
           </button>
         </div>
       </section>
+
+      <DuplicateAuditPanel />
 
       {!isDemoAdmin ? (
         <section className="rounded-xl border border-dashed border-[#DCD6C8] bg-white p-10 text-center">
