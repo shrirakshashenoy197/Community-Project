@@ -354,48 +354,12 @@ export const ReportsPage: React.FC = () => {
             </p>
           </div>
           <div className="rounded-lg border border-[#EFECE4] bg-[#FAF8F4] p-3.5">
-            <dt className="text-xs text-slate-500">Verified / Probable Authors</dt>
-            <dd className="mt-1 font-mono text-xl font-semibold text-[#0D7377] tabular-nums">
-              {auditReport.verifiedAuthors} / {auditReport.probableAuthors}
-            </dd>
-            <p className="mt-0.5 text-[11px] text-slate-500">
-              {auditReport.unidentifiedAuthors} unidentified / requiring physical check
-            </p>
-          </div>
-          <div className="rounded-lg border border-[#EFECE4] bg-[#FAF8F4] p-3.5">
             <dt className="text-xs text-slate-500">Verified DDC Numbers</dt>
             <dd className="mt-1 font-mono text-xl font-semibold text-[#0F2342] tabular-nums">
               {auditReport.verifiedDdc}
             </dd>
             <p className="mt-0.5 text-[11px] text-slate-500">
               {auditReport.needingDdcVerification} requiring DDC verification
-            </p>
-          </div>
-          <div className="rounded-lg border border-[#EFECE4] bg-[#FAF8F4] p-3.5">
-            <dt className="text-xs text-slate-500">Fully Verified Records</dt>
-            <dd className="mt-1 font-mono text-xl font-semibold text-[#15803D] tabular-nums">
-              {auditReport.fullyVerified}
-            </dd>
-            <p className="mt-0.5 text-[11px] text-slate-500">
-              Title, author, DDC, &amp; imprint confirmed
-            </p>
-          </div>
-          <div className="rounded-lg border border-[#EFECE4] bg-[#FAF8F4] p-3.5">
-            <dt className="text-xs text-slate-500">Incomplete Titles Flagged</dt>
-            <dd className="mt-1 font-mono text-xl font-semibold text-[#B91C1C] tabular-nums">
-              {auditReport.incompleteTitles}
-            </dd>
-            <p className="mt-0.5 text-[11px] text-slate-500">
-              Truncated or unreadable register titles preserved
-            </p>
-          </div>
-          <div className="rounded-lg border border-[#EFECE4] bg-[#FAF8F4] p-3.5">
-            <dt className="text-xs text-slate-500">Awaiting Physical Inspection</dt>
-            <dd className="mt-1 font-mono text-xl font-semibold text-[#B45309] tabular-nums">
-              {auditReport.awaitingPhysicalCheck}
-            </dd>
-            <p className="mt-0.5 text-[11px] text-slate-500">
-              {inventoryReport.unverifiedTitleCount} copy-status unverified · {auditReport.confirmedCopies} copies confirmed
             </p>
           </div>
           <div className="rounded-lg border border-[#EFECE4] bg-[#FAF8F4] p-3.5">

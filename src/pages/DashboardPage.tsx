@@ -308,51 +308,6 @@ export const DashboardPage: React.FC = () => {
             </p>
           </button>
 
-          {/* 3. Verified Authors */}
-          <button
-            type="button"
-            onClick={() => navigateTo('catalogue', { search: '', verificationFilter: 'Verified Author' })}
-            className="rounded-xl border border-[#E6E1D6] bg-white p-5 text-left transition-colors hover:border-[#0D7377]"
-          >
-            <p className="text-xs font-medium text-slate-500">Verified Authors</p>
-            <p className="mt-2 font-mono text-3xl font-semibold text-[#15803D] tabular-nums">
-              {metrics.verifiedAuthorsCount}
-            </p>
-            <p className="mt-1.5 text-xs text-slate-500">
-              Confirmed via ISBN, WorldCat, or Open Library
-            </p>
-          </button>
-
-          {/* 4. Probable Author Information */}
-          <button
-            type="button"
-            onClick={() => navigateTo('catalogue', { search: '', verificationFilter: 'Probable Author' })}
-            className="rounded-xl border border-[#E6E1D6] bg-white p-5 text-left transition-colors hover:border-[#0D7377]"
-          >
-            <p className="text-xs font-medium text-slate-500">Probable Author Info</p>
-            <p className="mt-2 font-mono text-3xl font-semibold text-[#0D7377] tabular-nums">
-              {metrics.probableAuthorsCount}
-            </p>
-            <p className="mt-1.5 text-xs text-slate-500">
-              Series / editorial authority pending cover check
-            </p>
-          </button>
-
-          {/* 5. Unidentified Authors */}
-          <button
-            type="button"
-            onClick={() => navigateTo('catalogue', { search: '', verificationFilter: 'Unidentified Author' })}
-            className="rounded-xl border border-[#E6E1D6] bg-white p-5 text-left transition-colors hover:border-[#0D7377]"
-          >
-            <p className="text-xs font-medium text-slate-500">Unidentified Authors</p>
-            <p className="mt-2 font-mono text-3xl font-semibold text-[#B45309] tabular-nums">
-              {metrics.unidentifiedAuthorsCount}
-            </p>
-            <p className="mt-1.5 text-xs text-slate-500">
-              Generic / Kannada / unindexed titles needing cover check
-            </p>
-          </button>
-
           {/* 6. Verified DDC Numbers */}
           <button
             type="button"
@@ -365,66 +320,6 @@ export const DashboardPage: React.FC = () => {
             </p>
             <p className="mt-1.5 text-xs text-slate-500">
               {metrics.ddcCorrectedCount} DDC corrections applied &amp; logged
-            </p>
-          </button>
-
-          {/* 7. Requiring DDC Verification */}
-          <button
-            type="button"
-            onClick={() => navigateTo('catalogue', { search: '', verificationFilter: 'DDC Verification Needed' })}
-            className="rounded-xl border border-[#E6E1D6] bg-white p-5 text-left transition-colors hover:border-[#0D7377]"
-          >
-            <p className="text-xs font-medium text-slate-500">DDC Verification Needed</p>
-            <p className="mt-2 font-mono text-3xl font-semibold text-[#B45309] tabular-nums">
-              {metrics.needingDdcVerificationCount}
-            </p>
-            <p className="mt-1.5 text-xs text-slate-500">
-              Blank DDC or discrepancy flagged for review
-            </p>
-          </button>
-
-          {/* 8. Incomplete Titles */}
-          <button
-            type="button"
-            onClick={() => navigateTo('catalogue', { search: '', verificationFilter: 'Incomplete Title' })}
-            className="rounded-xl border border-[#E6E1D6] bg-white p-5 text-left transition-colors hover:border-[#0D7377]"
-          >
-            <p className="text-xs font-medium text-slate-500">Incomplete Titles</p>
-            <p className="mt-2 font-mono text-3xl font-semibold text-[#B91C1C] tabular-nums">
-              {metrics.incompleteTitlesCount}
-            </p>
-            <p className="mt-1.5 text-xs text-slate-500">
-              {metrics.completeTitlesCount} complete titles verified
-            </p>
-          </button>
-
-          {/* 9. Fully Verified Records */}
-          <button
-            type="button"
-            onClick={() => navigateTo('catalogue', { search: '', verificationFilter: 'Verified' })}
-            className="rounded-xl border border-[#E6E1D6] bg-white p-5 text-left transition-colors hover:border-[#0D7377]"
-          >
-            <p className="text-xs font-medium text-slate-500">Fully Verified Records</p>
-            <p className="mt-2 font-mono text-3xl font-semibold text-[#15803D] tabular-nums">
-              {metrics.fullyVerifiedCount}
-            </p>
-            <p className="mt-1.5 text-xs text-slate-500">
-              Title, author, DDC, &amp; imprint all confirmed
-            </p>
-          </button>
-
-          {/* 10. Awaiting Physical Inspection */}
-          <button
-            type="button"
-            onClick={() => navigateTo('catalogue', { search: '', verificationFilter: 'Needs physical book check' })}
-            className="rounded-xl border border-[#E6E1D6] bg-white p-5 text-left transition-colors hover:border-[#0D7377]"
-          >
-            <p className="text-xs font-medium text-slate-500">Awaiting Physical Inspection</p>
-            <p className="mt-2 font-mono text-3xl font-semibold text-[#B45309] tabular-nums">
-              {metrics.awaitingPhysicalInspectionCount}
-            </p>
-            <p className="mt-1.5 text-xs text-slate-500">
-              Require cover/imprint check ({metrics.unverifiedCopyTitlesCount} copy-count unverified)
             </p>
           </button>
         </div>
